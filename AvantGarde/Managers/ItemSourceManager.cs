@@ -92,9 +92,16 @@ public class ItemSourceManager : IDisposable
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.StoreId);
 
-        var dungeonBossChestItems = CsvLoader.LoadResource<DungeonBossChest>(CsvLoader.DungeonBossChestResourceName, false, out _, out _, Service.DalamudDataManager.GameData)
+        var dutyChestDrops = CsvLoader.LoadResource<DungeonBossChest>(CsvLoader.DungeonBossChestResourceName, false, out _, out _, Service.DalamudDataManager.GameData)
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.ContentFinderConditionId);
+
+        var dungeonDropItems = CsvLoader.LoadResource<DungeonDrop>(CsvLoader.DungeonDropItemResourceName, false, out _, out _, Service.DalamudDataManager.GameData)
+            .DistinctBy(i => i.ItemId)
+            .ToDictionary(i => i.ItemId, i => i.ContentFinderConditionId);
+
+        foreach (var i in dungeonDropItems)
+            dutyChestDrops[i.Key] = i.Value;
 
         var pairs = new List<KeyValuePair<uint, List<ItemSource>>>();
         foreach (var item in items)
@@ -124,18 +131,6 @@ public class ItemSourceManager : IDisposable
                 pair.Value.Add(new ItemSourceShop(relation.GilShopId, item.PriceMid, relation.ResidentName, relation.Location));
             }
 
-            // Marketboard source
-            if (item.ItemSearchCategory.RowId != 0)
-            {
-                pair.Value.Add(new ItemSourceMarketboard());
-            }
-
-            // Online Store source (Mogstore)
-            if (storeItems.TryGetValue(itemId, out var storeId))
-            {
-                pair.Value.Add(new ItemSourceMogstore(storeId));
-            }
-
             // Desynthesis source
 
 
@@ -143,11 +138,11 @@ public class ItemSourceManager : IDisposable
 
 
             // Duty Drop source (Drop)
-            if (dungeonBossChestItems.TryGetValue(itemId, out var contentFinderConditionId))
+            if (dutyChestDrops.TryGetValue(itemId, out var contentFinderConditionId))
             {
                 var contentFinderCondition = _sContentFinder.GetRow(contentFinderConditionId);
                 pair.Value.Add(new ItemSourceDrop(contentFinderCondition));           
-            } // incomplete
+            }
 
             // Achievement Reward source
 
@@ -159,6 +154,19 @@ public class ItemSourceManager : IDisposable
 
 
             // Overworld Treasure Chest source
+
+
+            // Marketboard source
+            if (item.ItemSearchCategory.RowId != 0)
+            {
+                pair.Value.Add(new ItemSourceMarketboard());
+            }
+
+            // Online Store source (Mogstore)
+            if (storeItems.TryGetValue(itemId, out var storeId))
+            {
+                pair.Value.Add(new ItemSourceMogstore(storeId));
+            }
 
             pairs.Add(pair);
         }

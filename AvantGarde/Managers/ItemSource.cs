@@ -93,54 +93,11 @@ public class ItemSourceShop : ItemSource
 #if DEBUG
         return $"Sold for {_cost}\xE049\n[{_shopId}] {_location} - {_npcName}";
 #else
-        return $"Sold for {_cost}\xE049\n{_location} - {_npcName}"
+        return $"Sold for {_cost}\xE049\n{_location} - {_npcName}";
 #endif
     }
 
     public override void OnClick() { }
-}
-
-// NOTE:
-public class ItemSourceMarketboard : ItemSource
-{
-    public ItemSourceMarketboard() : base(0)
-    {
-        SourceType = SourceType.Marketboard;
-        DisplayIcon = SourceIcons.SourceTypeIconSearch;
-    }
-
-    public override string AsText()
-    {
-        return "Sold on the Marketboard";
-    }
-
-    public override void OnClick()
-    {
-        throw new NotImplementedException(); // Can include data from Universalis in the future
-    }
-}
-
-// NOTE:
-public class ItemSourceMogstore : ItemSource
-{
-    private readonly uint _productId;
-
-    public ItemSourceMogstore(uint productId) : base(0)
-    {
-        SourceType = SourceType.Mogstore;
-        DisplayIcon = SourceIcons.SourceTypeIconMogstore;
-        _productId = productId;
-    }
-
-    public override string AsText()
-    {
-        return $"Bought on the\nFFXIV Online Store";
-    }
-
-    public override void OnClick()
-    {
-        throw new NotImplementedException(); // Include widget functionality to open link to store
-    }
 }
 
 // TODO:
@@ -318,20 +275,63 @@ public class ItemSourceTreasure : ItemSource
     }
 }
 
+// NOTE:
+public class ItemSourceMarketboard : ItemSource
+{
+    public ItemSourceMarketboard() : base(0)
+    {
+        SourceType = SourceType.Marketboard;
+        DisplayIcon = SourceIcons.SourceTypeIconSearch;
+    }
+
+    public override string AsText()
+    {
+        return "Sold on the Marketboard";
+    }
+
+    public override void OnClick()
+    {
+        throw new NotImplementedException(); // Can include data from Universalis in the future
+    }
+}
+
+// NOTE:
+public class ItemSourceMogstore : ItemSource
+{
+    private readonly uint _productId;
+
+    public ItemSourceMogstore(uint productId) : base(0)
+    {
+        SourceType = SourceType.Mogstore;
+        DisplayIcon = SourceIcons.SourceTypeIconMogstore;
+        _productId = productId;
+    }
+
+    public override string AsText()
+    {
+        return $"Bought on the\nFFXIV Online Store";
+    }
+
+    public override void OnClick()
+    {
+        throw new NotImplementedException(); // Include widget functionality to open link to store
+    }
+}
+
 public enum SourceType : byte
 {
     Crafting = 0,   // Self explanatory.
     Exchange,       // Special Shop - non-gil-currencies, raids tokens, tomestones, etc.
     Shop,           // Gil Shops (Gridania/Uldah/Limsa etc.)
-    Marketboard,    // e.g. old Starlight Celebration set
-    Mogstore,       // Items bought at the online store
     Desynth,        // e.g. rare fishing drops
     Coffer,         // Guaranteed-loot coffers? (e.g. savage gear, paladin arms)
     Drop,           // Direct drops in duties? (e.g. dungeon gear, extreme weapons)
     Achievement,    // Items claimed from the achievement menu. Certificates would go under `Exchange`
     Venture,        // e.g. rare ARR gear exclusive to Ventures
     Lockbox,        // RNG coffers? (e.g. eureka, bozja, island sanctuary)
-    Treasure        // RNG world drops? (e.g. bunny fates, occult crescent)
+    Treasure,       // RNG world drops? (e.g. bunny fates, occult crescent)
+    Marketboard,    // e.g. old Starlight Celebration set
+    Mogstore,       // Items bought at the online store
 
     // There's like 1 fucking item that can directly drop from overworld enemies
     // Also quest rewards? I think i'll exclude due to their one-off nature
