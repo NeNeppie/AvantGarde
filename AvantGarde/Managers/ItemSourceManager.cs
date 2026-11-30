@@ -13,6 +13,7 @@ namespace AvantGarde.Managers;
 
 public class ItemSourceManager : IDisposable
 {
+    private readonly ExcelSheet<Achievement> _sAchievement;
     private readonly ExcelSheet<ContentFinderCondition> _sContentFinder;
     private readonly ExcelSheet<ENpcBase> _sENpcBase;
     private readonly ExcelSheet<ENpcResident> _sENpcResident;
@@ -22,7 +23,7 @@ public class ItemSourceManager : IDisposable
 
     private readonly SubrowExcelSheet<GilShopItem> _sGilShopItem;
 
-    private readonly ImmutableList<uint> _validGearIds = [];
+    private readonly ImmutableHashSet<uint> _validGearIds = [];
     private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
 
     private Dictionary<uint, Map> _eNpcLocations = [];
@@ -32,6 +33,7 @@ public class ItemSourceManager : IDisposable
     
     public ItemSourceManager()
     {
+        _sAchievement = Service.DalamudDataManager.GetExcelSheet<Achievement>();
         _sContentFinder = Service.DalamudDataManager.GetExcelSheet<ContentFinderCondition>();
         _sENpcBase = Service.DalamudDataManager.GetExcelSheet<ENpcBase>();
         _sENpcResident = Service.DalamudDataManager.GetExcelSheet<ENpcResident>();
@@ -43,9 +45,10 @@ public class ItemSourceManager : IDisposable
 
         if (Service.DataManager.Items.Count > 0)
         {
-            _validGearIds = Service.DataManager.Items.Select(i => i.RowId).ToImmutableList();
+            _validGearIds = Service.DataManager.Items.Select(i => i.RowId).ToImmutableHashSet();
             ProcessENpcs();
             _itemSources = CompileSources(Service.DataManager.Items);
+            Service.PluginLog.Debug($"Compiled sources for {_itemSources.Count} items.");
             
             IsLoaded = true;
         }
@@ -82,21 +85,36 @@ public class ItemSourceManager : IDisposable
         finally
         {
             stopwatch.Stop();
-            Service.PluginLog.Debug($"SourceManager.CompileSources done in {stopwatch.Elapsed.TotalMilliseconds}ms");
+            Service.PluginLog.Debug($"CompileSources done in {stopwatch.Elapsed.TotalMilliseconds}ms");
         }
     }
 
+    public static List<T> GetSupplementalSheet<T>(string resourceName) where T : ICsv, new() =>
+        CsvLoader.LoadResource<T>(
+            resourceName,
+            false, out _, out _,
+            Service.DalamudDataManager.GameData,
+            Service.DalamudDataManager.GameData.Options.DefaultExcelLanguage
+        );
+
     private FrozenDictionary<uint, List<ItemSource>> BuildSourceLookup(IEnumerable<Item> items)
     {
-        var storeItems = CsvLoader.LoadResource<StoreItem>(CsvLoader.StoreItemResourceName, false, out _, out _, Service.DalamudDataManager.GameData)
+        var achievementItems = _sAchievement.Where(row => row.Item.RowId != 0).ToDictionary(i => i.Item.RowId, i => i);
+
+        var storeItems = GetSupplementalSheet<StoreItem>(CsvLoader.StoreItemResourceName)
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.StoreId);
 
-        var dutyChestDrops = CsvLoader.LoadResource<DungeonBossChest>(CsvLoader.DungeonBossChestResourceName, false, out _, out _, Service.DalamudDataManager.GameData)
+        var ventureItems = GetSupplementalSheet<RetainerVentureItem>(CsvLoader.RetainerVentureItemResourceName)
+            .DistinctBy(i => i.ItemId)
+            .Where(i => _validGearIds.Contains(i.ItemId) && i.Probability != null)
+            .ToDictionary(i => i.ItemId, i => (Task: i.RetainerTaskRandom, Probability: (decimal)i.Probability!));
+        
+        var dutyChestDrops = GetSupplementalSheet<DungeonBossChest>(CsvLoader.DungeonBossChestResourceName)
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.ContentFinderConditionId);
 
-        var dungeonDropItems = CsvLoader.LoadResource<DungeonDrop>(CsvLoader.DungeonDropItemResourceName, false, out _, out _, Service.DalamudDataManager.GameData)
+        var dungeonDropItems = GetSupplementalSheet<DungeonDrop>(CsvLoader.DungeonDropItemResourceName)
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.ContentFinderConditionId);
 
@@ -118,7 +136,7 @@ public class ItemSourceManager : IDisposable
                 ];
                 if (recipes.FirstOrDefault(row => row.RowId != 0) is { } recipe)
                 {
-                    pair.Value.Add(new ItemSourceCrafting(itemId, recipe.Value));
+                    pair.Value.Add(new ItemSourceCrafting(recipe.Value));
                 }
             }
 
@@ -145,15 +163,21 @@ public class ItemSourceManager : IDisposable
             }
 
             // Achievement Reward source
-
+            if (achievementItems.TryGetValue(itemId, out var achievement))
+            {
+                pair.Value.Add(new ItemSourceAchievement(achievement));
+            }
 
             // Venture Loot source
-
+            if (ventureItems.TryGetValue(itemId, out var ventureTuple))
+            {
+                pair.Value.Add(new ItemSourceVenture(ventureTuple.Task.Value, ventureTuple.Probability));
+            }
 
             // Field Op Lockbox source
 
 
-            // Overworld Treasure Chest source
+            // "Overworld" Treasure Chest source
 
 
             // Marketboard source
@@ -168,7 +192,8 @@ public class ItemSourceManager : IDisposable
                 pair.Value.Add(new ItemSourceMogstore(storeId));
             }
 
-            pairs.Add(pair);
+            if (pair.Value.Count != 0)
+                pairs.Add(pair);
         }
 
         return pairs.ToFrozenDictionary();

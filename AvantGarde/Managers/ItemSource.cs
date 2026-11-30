@@ -3,13 +3,13 @@ using Lumina.Excel.Sheets;
 
 namespace AvantGarde.Managers;
 
-public abstract class ItemSource(uint ItemId)
+public abstract class ItemSource
 {
     public SourceType SourceType { get; protected init; }
     public uint DisplayIcon { get; protected init; }
-    public uint ItemId = ItemId;
 
     public abstract string AsText();
+    // public abstract void OnHover();
     public abstract void OnClick();
 }
 
@@ -21,7 +21,7 @@ public class ItemSourceCrafting : ItemSource
     private readonly string _craftType;
     private readonly string? _recipeMasterBook;
 
-    public ItemSourceCrafting(uint itemId, Recipe recipe) : base(itemId)
+    public ItemSourceCrafting(Recipe recipe)
     {
         SourceType = SourceType.Crafting;
         DisplayIcon = SourceIcons.SourceTypeIconCrafting;
@@ -53,7 +53,7 @@ public class ItemSourceExchange : ItemSource
     private readonly uint _currency;
     private readonly uint _cost;
 
-    public ItemSourceExchange(uint shopId, uint currency, uint cost) : base(0)
+    public ItemSourceExchange(uint shopId, uint currency, uint cost)
     {
         SourceType = SourceType.Exchange;
         DisplayIcon = SourceIcons.SourceTypeIconExchange;
@@ -78,7 +78,7 @@ public class ItemSourceShop : ItemSource
     private readonly string _npcName;
     private readonly string _location;
 
-    public ItemSourceShop(uint shopId, uint cost, string npcName, string zoneName) : base(0)
+    public ItemSourceShop(uint shopId, uint cost, string npcName, string zoneName)
     {
         SourceType = SourceType.Shop;
         DisplayIcon = SourceIcons.SourceTypeIconGil;
@@ -105,7 +105,7 @@ public class ItemSourceDesynth : ItemSource
 {
     private readonly uint _desynthSource;
 
-    public ItemSourceDesynth(uint desynthSource) : base(0)
+    public ItemSourceDesynth(uint desynthSource)
     {
         SourceType = SourceType.Desynth;
         DisplayIcon = SourceIcons.SourceTypeIconGathering; // TEMP
@@ -117,10 +117,7 @@ public class ItemSourceDesynth : ItemSource
         throw new NotImplementedException();
     }
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException();
-    }
+    public override void OnClick() { }
 }
 
 // TODO:
@@ -129,7 +126,7 @@ public class ItemSourceCoffer : ItemSource
     private readonly uint _coffer;
     private readonly uint _territoryId;
 
-    public ItemSourceCoffer(uint coffer, uint territoryId) : base(0)
+    public ItemSourceCoffer(uint coffer, uint territoryId)
     {
         SourceType = SourceType.Coffer;
         DisplayIcon = SourceIcons.SourceTypeIconTreasure; // TEMP
@@ -142,19 +139,16 @@ public class ItemSourceCoffer : ItemSource
         throw new NotImplementedException();
     }
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException();
-    }
+    public override void OnClick() { }
 }
 
-// TODO:
+// NOTE:
 public class ItemSourceDrop : ItemSource
 {
     private readonly uint _contentId;
     private readonly string? _contentName = null;
 
-    public ItemSourceDrop(ContentFinderCondition contentFinderCondition) : base(0)
+    public ItemSourceDrop(ContentFinderCondition contentFinderCondition)
     {
         SourceType = SourceType.Drop;
         DisplayIcon = contentFinderCondition.ContentType.Value.Icon;
@@ -175,54 +169,68 @@ public class ItemSourceDrop : ItemSource
 
     public override void OnClick()
     {
-        throw new NotImplementedException();
+        throw new NotImplementedException(); // Open duty finder tab?
     }
 }
 
-// TODO:
+// NOTE:
 public class ItemSourceAchievement : ItemSource
 {
     private readonly uint _achievementId;
+    private readonly string _achievementName;
+    private readonly string _achievementDesc; // Draw achievement description OnHover
 
-    public ItemSourceAchievement(uint achievementId) : base(0)
+    public ItemSourceAchievement(Achievement achievement)
     {
         SourceType = SourceType.Achievement;
         DisplayIcon = SourceIcons.SourceTypeIconAchievement;
-        _achievementId = achievementId;
+        _achievementId = achievement.RowId;
+        _achievementName = achievement.Name.ExtractText();
+        _achievementDesc = achievement.Description.ExtractText();
     }
 
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Achievement Reward:\n[{_achievementId}] \"{_achievementName}\"";
+#else
+        return $"Achievement Reward:\n\"{_achievementName}\"";
+#endif
     }
 
     public override void OnClick()
     {
-        throw new NotImplementedException();
+        throw new NotImplementedException(); // Open achievement tab?
     }
 }
 
-// TODO:
+// NOTE:
 public class ItemSourceVenture : ItemSource
 {
     private readonly uint _ventureType;
+    private readonly string _ventureName;
+    private readonly decimal _pct;
 
-    public ItemSourceVenture(uint ventureType) : base(0)
+    public ItemSourceVenture(RetainerTaskRandom retainerTaskRandom, decimal probability)
     {
         SourceType = SourceType.Venture;
-        DisplayIcon = SourceIcons.SourceTypeIconQuest; // TEMP
-        _ventureType = ventureType;
+        DisplayIcon = SourceIcons.SourceTypeIconVenture;
+        _ventureType = retainerTaskRandom.RowId;
+        _ventureName = retainerTaskRandom.Name.ExtractText();
+        _pct = probability;
     }
 
+    // Drop chance should probably be exposed via a different method (OnHover?)
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Possible reward from:\n[{_ventureType}] {_ventureName} Ventures ({_pct}%)";
+#else
+        return $"Possible reward from:\n{_ventureName} Ventures ({_pct}%)";
+#endif
     }
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException();
-    }
+    public override void OnClick() { }
 }
 
 // TODO:
@@ -231,7 +239,7 @@ public class ItemSourceLockbox : ItemSource
     private readonly uint _coffer;
     private readonly uint _territoryId;
 
-    public ItemSourceLockbox(uint coffer, uint territoryId) : base(0)
+    public ItemSourceLockbox(uint coffer, uint territoryId)
     {
         SourceType = SourceType.Lockbox;
         DisplayIcon = SourceIcons.SourceTypeIconTreasure;
@@ -244,10 +252,7 @@ public class ItemSourceLockbox : ItemSource
         throw new NotImplementedException();
     }
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException();
-    }
+    public override void OnClick() { }
 }
 
 // TODO:
@@ -256,7 +261,7 @@ public class ItemSourceTreasure : ItemSource
     private readonly uint _source;
     private readonly uint _territoryId;
 
-    public ItemSourceTreasure(uint source, uint territoryId) : base(0)
+    public ItemSourceTreasure(uint source, uint territoryId)
     {
         SourceType = SourceType.Treasure;
         DisplayIcon = SourceIcons.SourceTypeIconTreasure;
@@ -269,16 +274,13 @@ public class ItemSourceTreasure : ItemSource
         throw new NotImplementedException();
     }
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException();
-    }
+    public override void OnClick() { }
 }
 
 // NOTE:
 public class ItemSourceMarketboard : ItemSource
 {
-    public ItemSourceMarketboard() : base(0)
+    public ItemSourceMarketboard()
     {
         SourceType = SourceType.Marketboard;
         DisplayIcon = SourceIcons.SourceTypeIconSearch;
@@ -300,7 +302,7 @@ public class ItemSourceMogstore : ItemSource
 {
     private readonly uint _productId;
 
-    public ItemSourceMogstore(uint productId) : base(0)
+    public ItemSourceMogstore(uint productId)
     {
         SourceType = SourceType.Mogstore;
         DisplayIcon = SourceIcons.SourceTypeIconMogstore;
