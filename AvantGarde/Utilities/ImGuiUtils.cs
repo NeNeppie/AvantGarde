@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Reflection;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
@@ -103,6 +104,25 @@ public static class ImGuiUtils
         if (texture.TryGetWrap(out var wrap, out _))
         {
             ImGui.Image(wrap.Handle, size ?? IconSize, Vector2.Zero, Vector2.One, tint ?? Vector4.One);
+            return true;
+        }
+        return false;
+    }
+
+    public static bool FramedGameIcon(uint icon)
+    {
+        var frameTexture = Service.TextureProvider.GetFromManifestResource(Assembly.GetExecutingAssembly(), $"AvantGarde.frame.png");
+        var iconTexture = Service.TextureProvider.GetFromGameIcon(new(icon));
+
+        if (frameTexture.TryGetWrap(out var frameWrap, out _) && iconTexture.TryGetWrap(out var iconWrap, out _))
+        {
+            var cursorPos = ImGui.GetCursorScreenPos();
+            var drawlist = ImGui.GetWindowDrawList();
+            var diff = (IconSize - (frameWrap.Size / iconWrap.Size * IconSize)) / 2f;
+            var pMax = cursorPos + IconSize;
+
+            drawlist.AddImage(iconWrap.Handle, cursorPos + diff, pMax - diff);
+            drawlist.AddImage(frameWrap.Handle, cursorPos, pMax);
             return true;
         }
         return false;

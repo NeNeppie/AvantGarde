@@ -70,16 +70,25 @@ public static class ItemPopupWindow
         var sources = Service.SourceManager.GetItemSources(itemId);
         if (sources.Count == 0)
         {
-            ImGuiUtils.GameIcon(SourceIcons.SourceTypeIconQuestionMark);
-            ImGui.SameLine();
+            if (ImGuiUtils.GameIcon(SourceIcons.SourceTypeIconQuestionMark))
+                ImGui.SameLine();
+
             ImGui.Text("Unknown Source!\nWork In Progress...");
             return;   
         }
 
         foreach (var source in sources)
         {
-            ImGuiUtils.GameIcon(source.DisplayIcon);
-            ImGui.SameLine();
+            if (source.IsCustomIcon)
+            {
+                if (ImGuiUtils.FramedGameIcon(source.DisplayIcon))
+                    ImGui.SetCursorPosX(ImGuiUtils.IconSize.X + (ImGui.GetStyle().FramePadding.X * 2f) + ImGui.GetStyle().ItemSpacing.X);
+            }
+            else
+            {
+                if (ImGuiUtils.GameIcon(source.DisplayIcon))
+                    ImGui.SameLine();
+            }
             ImGui.Text(source.AsText());
         }
     }

@@ -11,4 +11,8 @@
     <ItemGroup>
       <PackageReference Include="LuminaSupplemental.Excel" Version="7.0.1" />
     </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="..\Images\frame.png" />
+    </ItemGroup>
 </Project>
