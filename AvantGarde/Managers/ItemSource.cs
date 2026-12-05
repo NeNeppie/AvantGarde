@@ -7,6 +7,8 @@ public abstract class ItemSource
 {
     public SourceType SourceType { get; protected init; }
     public uint DisplayIcon { get; protected init; }
+    /// <summary>Indicates icons that differ from the visual format of ContentType icons</summary>
+    public bool IsCustomIcon { get; protected init; } = false;
 
     public abstract string AsText();
     // public abstract void OnHover();
@@ -100,43 +102,56 @@ public class ItemSourceShop : ItemSource
     public override void OnClick() { }
 }
 
-// TODO:
+// NOTE:
 public class ItemSourceDesynth : ItemSource
 {
-    private readonly uint _desynthSource;
+    private readonly uint _desynthSourceId;
+    private readonly string _desynthSourceName;
 
-    public ItemSourceDesynth(uint desynthSource)
+    public ItemSourceDesynth(Item desynthSource)
     {
         SourceType = SourceType.Desynth;
-        DisplayIcon = SourceIcons.SourceTypeIconGathering; // TEMP
-        _desynthSource = desynthSource;
+        DisplayIcon = desynthSource.Icon;
+        IsCustomIcon = true;
+        _desynthSourceId = desynthSource.RowId;
+        _desynthSourceName = desynthSource.Name.ExtractText();
     }
 
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Chance from Desynthesis:\n[{_desynthSourceId}] {_desynthSourceName}";
+#else
+        return $"Chance from Desynthesis:\n{_desynthSourceName}";
+#endif
     }
 
     public override void OnClick() { }
 }
 
-// TODO:
+// NOTE:
 public class ItemSourceCoffer : ItemSource
 {
-    private readonly uint _coffer;
-    private readonly uint _territoryId;
+    private readonly uint _cofferId;
+    private readonly string _cofferName;
 
-    public ItemSourceCoffer(uint coffer, uint territoryId)
+    // "Sub-source" to link coffers and currencies to duties? or displayed OnHover?
+    public ItemSourceCoffer(Item cofferItem)
     {
         SourceType = SourceType.Coffer;
-        DisplayIcon = SourceIcons.SourceTypeIconTreasure; // TEMP
-        _coffer = coffer;
-        _territoryId = territoryId;
+        DisplayIcon = cofferItem.Icon;
+        IsCustomIcon = true;
+        _cofferId = cofferItem.RowId;
+        _cofferName = cofferItem.Name.ExtractText();
     }
 
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Obtained from:\n[{_cofferId}] {_cofferName}";
+#else
+        return $"Obtained from:\n{_cofferName}";
+#endif
     }
 
     public override void OnClick() { }

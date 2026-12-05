@@ -28,6 +28,8 @@ public class ItemSourceManager : IDisposable
 
     private Dictionary<uint, Map> _eNpcLocations = [];
     private Dictionary<uint, ItemRelation> _itemEnpcRelation = [];
+    private Dictionary<uint, Item> _desynthItems = [];
+    private Dictionary<uint, Item> _cofferItems = [];
 
     public bool IsLoaded { get; private set; } = false;
     
@@ -99,6 +101,8 @@ public class ItemSourceManager : IDisposable
 
     private FrozenDictionary<uint, List<ItemSource>> BuildSourceLookup(IEnumerable<Item> items)
     {
+        ProcessItemSupplement();
+
         var achievementItems = _sAchievement.Where(row => row.Item.RowId != 0).ToDictionary(i => i.Item.RowId, i => i);
 
         var storeItems = GetSupplementalSheet<StoreItem>(CsvLoader.StoreItemResourceName)
@@ -150,10 +154,16 @@ public class ItemSourceManager : IDisposable
             }
 
             // Desynthesis source
-
+            if (_desynthItems.TryGetValue(itemId, out var desynthSourceItem))
+            {
+                pair.Value.Add(new ItemSourceDesynth(desynthSourceItem));
+            }
 
             // Loot Coffer source (Coffer)
-
+            if (_cofferItems.TryGetValue(itemId, out var cofferSourceItem))
+            {
+                pair.Value.Add(new ItemSourceCoffer(cofferSourceItem));   
+            }
 
             // Duty Drop source (Drop)
             if (dutyChestDrops.TryGetValue(itemId, out var contentFinderConditionId))
@@ -197,6 +207,26 @@ public class ItemSourceManager : IDisposable
         }
 
         return pairs.ToFrozenDictionary();
+    }
+
+    private void ProcessItemSupplement()
+    {
+        var itemSupplement = GetSupplementalSheet<ItemSupplement>(CsvLoader.ItemSupplementResourceName)
+            .Where(i => _validGearIds.Contains(i.ItemId));
+
+        foreach (var itemData in itemSupplement)
+        {
+            switch(itemData.ItemSupplementSource)
+            {
+                case ItemSupplementSource.Desynth:
+                    _desynthItems[itemData.ItemId] = itemData.SourceItem.Value;
+                    break;
+                case ItemSupplementSource.Loot:
+                    _cofferItems[itemData.ItemId] = itemData.SourceItem.Value;
+                    break;
+                // case ItemSupplementSource.Coffer: ! Used for RNG coffers ! 
+            };
+        }
     }
 
     private void ProcessENpcs()
