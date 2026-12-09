@@ -7,8 +7,6 @@ public abstract class ItemSource
 {
     public SourceType SourceType { get; protected init; }
     public uint DisplayIcon { get; protected init; }
-    /// <summary>Indicates icons that differ from the visual format of ContentType icons</summary>
-    public bool IsCustomIcon { get; protected init; } = false;
 
     public abstract string AsText();
     // public abstract void OnHover();
@@ -112,7 +110,6 @@ public class ItemSourceDesynth : ItemSource
     {
         SourceType = SourceType.Desynth;
         DisplayIcon = desynthSource.Icon;
-        IsCustomIcon = true;
         _desynthSourceId = desynthSource.RowId;
         _desynthSourceName = desynthSource.Name.ExtractText();
     }
@@ -140,7 +137,6 @@ public class ItemSourceCoffer : ItemSource
     {
         SourceType = SourceType.Coffer;
         DisplayIcon = cofferItem.Icon;
-        IsCustomIcon = true;
         _cofferId = cofferItem.RowId;
         _cofferName = cofferItem.Name.ExtractText();
     }

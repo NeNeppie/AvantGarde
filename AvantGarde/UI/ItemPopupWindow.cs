@@ -79,7 +79,7 @@ public static class ItemPopupWindow
 
         foreach (var source in sources)
         {
-            if (source.IsCustomIcon)
+            if (source.DisplayIcon is < 061750 or >= 061900)
             {
                 if (ImGuiUtils.FramedGameIcon(source.DisplayIcon))
                     ImGui.SetCursorPosX(ImGuiUtils.IconSize.X + (ImGui.GetStyle().FramePadding.X * 2f) + ImGui.GetStyle().ItemSpacing.X);
