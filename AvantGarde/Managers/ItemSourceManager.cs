@@ -26,13 +26,15 @@ public class ItemSourceManager : IDisposable
     private readonly ImmutableHashSet<uint> _validGearIds = [];
     private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
 
-    private Dictionary<uint, Map> _eNpcLocations = [];
-    private Dictionary<uint, ItemRelation> _itemEnpcRelation = [];
-    private Dictionary<uint, Item> _desynthItems = [];
-    private Dictionary<uint, Item> _cofferItems = [];
+    private readonly Dictionary<uint, Map> _eNpcLocations = [];
+    private readonly Dictionary<uint, ItemRelation> _itemEnpcRelation = [];
+    private readonly Dictionary<uint, RowRef<Item>> _desynthItems = [];
+    private readonly Dictionary<uint, RowRef<Item>> _lootCofferItems = [];
+    private readonly Dictionary<uint, RowRef<Item>> _rngCofferItems = [];
+    private readonly Dictionary<uint, List<(RowRef<Item> Item, RowRef<ContentFinderCondition> Content)>> _appraisedItems = [];
 
     public bool IsLoaded { get; private set; } = false;
-    
+
     public ItemSourceManager()
     {
         _sAchievement = Service.DalamudDataManager.GetExcelSheet<Achievement>();
@@ -51,7 +53,7 @@ public class ItemSourceManager : IDisposable
             ProcessENpcs();
             _itemSources = CompileSources(Service.DataManager.Items);
             Service.PluginLog.Debug($"Compiled sources for {_itemSources.Count} items.");
-            
+
             IsLoaded = true;
         }
         else
@@ -113,7 +115,7 @@ public class ItemSourceManager : IDisposable
             .DistinctBy(i => i.ItemId)
             .Where(i => _validGearIds.Contains(i.ItemId) && i.Probability != null)
             .ToDictionary(i => i.ItemId, i => (Task: i.RetainerTaskRandom, Probability: (decimal)i.Probability!));
-        
+
         var dutyChestDrops = GetSupplementalSheet<DungeonBossChest>(CsvLoader.DungeonBossChestResourceName)
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.ContentFinderConditionId);
@@ -147,29 +149,29 @@ public class ItemSourceManager : IDisposable
             // Special Shop source (Exchange)
 
 
-            // Regular Shop source (Gil)
+            // Regular Shop source (GilShop)
             if (_itemEnpcRelation.TryGetValue(itemId, out var relation))
             {
-                pair.Value.Add(new ItemSourceShop(relation.GilShopId, item.PriceMid, relation.ResidentName, relation.Location));
+                pair.Value.Add(new ItemSourceGilShop(relation.GilShopId, item.PriceMid, relation.ResidentName, relation.Location));
             }
 
             // Desynthesis source
             if (_desynthItems.TryGetValue(itemId, out var desynthSourceItem))
             {
-                pair.Value.Add(new ItemSourceDesynth(desynthSourceItem));
+                pair.Value.Add(new ItemSourceDesynth(desynthSourceItem.Value));
             }
 
-            // Loot Coffer source (Coffer)
-            if (_cofferItems.TryGetValue(itemId, out var cofferSourceItem))
+            // Loot Coffer source (Loot)
+            if (_lootCofferItems.TryGetValue(itemId, out var lootCofferSourceItem))
             {
-                pair.Value.Add(new ItemSourceCoffer(cofferSourceItem));   
+                pair.Value.Add(new ItemSourceLoot(lootCofferSourceItem.Value));
             }
 
             // Duty Drop source (Drop)
             if (dutyChestDrops.TryGetValue(itemId, out var contentFinderConditionId))
             {
                 var contentFinderCondition = _sContentFinder.GetRow(contentFinderConditionId);
-                pair.Value.Add(new ItemSourceDrop(contentFinderCondition));           
+                pair.Value.Add(new ItemSourceDrop(contentFinderCondition));
             }
 
             // Achievement Reward source
@@ -184,7 +186,20 @@ public class ItemSourceManager : IDisposable
                 pair.Value.Add(new ItemSourceVenture(ventureTuple.Task.Value, ventureTuple.Probability));
             }
 
-            // Field Op Lockbox source
+            // RNG Coffer source (Coffer)
+            if (_rngCofferItems.TryGetValue(itemId, out var rngCofferSourceItem))
+            {
+                pair.Value.Add(new ItemSourceCoffer(rngCofferSourceItem.Value));   
+            }
+
+            // Appraised Field Op Containers source (Appraisal)
+            if (_appraisedItems.TryGetValue(itemId, out var appraisedSources))
+            {
+                foreach (var tuple in appraisedSources)
+                {   
+                    pair.Value.Add(new ItemSourceAppraisal(tuple.Item.Value, tuple.Content.Value));
+                }
+            }
 
 
             // "Overworld" Treasure Chest source
@@ -216,17 +231,69 @@ public class ItemSourceManager : IDisposable
 
         foreach (var itemData in itemSupplement)
         {
-            switch(itemData.ItemSupplementSource)
+            switch (itemData.ItemSupplementSource)
             {
                 case ItemSupplementSource.Desynth:
-                    _desynthItems[itemData.ItemId] = itemData.SourceItem.Value;
+                    _desynthItems[itemData.ItemId] = itemData.SourceItem;
                     break;
+
                 case ItemSupplementSource.Loot:
-                    _cofferItems[itemData.ItemId] = itemData.SourceItem.Value;
+                    _lootCofferItems[itemData.ItemId] = itemData.SourceItem;
                     break;
-                // case ItemSupplementSource.Coffer: ! Used for RNG coffers ! 
+
+                case ItemSupplementSource.Coffer:
+                    _rngCofferItems[itemData.ItemId] = itemData.SourceItem;
+                    break;
+
+                case ItemSupplementSource.PalaceOfTheDead or ItemSupplementSource.HeavenOnHigh or
+                    ItemSupplementSource.EurekaOrthos or ItemSupplementSource.PilgrimsTraverse:
+                case ItemSupplementSource.Anemos or ItemSupplementSource.Pagos or
+                    ItemSupplementSource.Pyros or ItemSupplementSource.Hydatos: // Pyros and Hydatos don't drop gear, but having them here just in case.
+                    AddAppraisedItem(itemData.ItemId, itemData.SourceItem, GetSupplementSourceContent(itemData.ItemSupplementSource));
+                    break;
+
+                case ItemSupplementSource.Bozja:
+                    if (itemData.SourceItem.RowId == 31357)
+                    {
+                        var contentRowRef = new RowRef<ContentFinderCondition>(Service.DalamudDataManager.Excel, 735);
+                        AddAppraisedItem(itemData.ItemId, itemData.SourceItem, contentRowRef);
+                    }
+                    else if (itemData.SourceItem.RowId == 33797)
+                    {   
+                        var contentRowRef = new RowRef<ContentFinderCondition>(Service.DalamudDataManager.Excel, 778);
+                        AddAppraisedItem(itemData.ItemId, itemData.SourceItem, contentRowRef);
+                    }
+                    break;
             };
         }
+    }
+
+    private static RowRef<ContentFinderCondition> GetSupplementSourceContent(ItemSupplementSource itemSupplementSource)
+    {
+        var contentFinderConditionId = itemSupplementSource switch
+        {
+            ItemSupplementSource.PalaceOfTheDead => 174u,
+            ItemSupplementSource.HeavenOnHigh => 540u,
+            ItemSupplementSource.EurekaOrthos => 897u,
+            ItemSupplementSource.PilgrimsTraverse => 1032u,
+            ItemSupplementSource.Anemos => 283u,
+            ItemSupplementSource.Pagos => 581u,
+            ItemSupplementSource.Pyros => 598u,
+            ItemSupplementSource.Hydatos => 639u,
+            _ => 0u,
+        };
+
+        return new RowRef<ContentFinderCondition>(Service.DalamudDataManager.Excel, contentFinderConditionId);
+    }
+
+    private void AddAppraisedItem(uint itemId, RowRef<Item> sourceItem, RowRef<ContentFinderCondition> content)
+    {
+        if (_appraisedItems.TryGetValue(itemId, out var value))
+        {
+            value.Add((sourceItem, content));
+            return;
+        }
+        _appraisedItems[itemId] = [(sourceItem, content)];
     }
 
     private void ProcessENpcs()
@@ -242,7 +309,7 @@ public class ItemSourceManager : IDisposable
                 _eNpcLocations[enpc] = level.Map.Value;
         }
 
-        var levelsSupplemental = CsvLoader.LoadResource<ENpcPlace>(CsvLoader.ENpcPlaceResourceName, false, out _,  out _, Service.DalamudDataManager.GameData);
+        var levelsSupplemental = CsvLoader.LoadResource<ENpcPlace>(CsvLoader.ENpcPlaceResourceName, false, out _, out _, Service.DalamudDataManager.GameData);
         foreach (var level in levelsSupplemental)
         {
             var enpc = level.ENpcResidentId;

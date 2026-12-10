@@ -13,7 +13,6 @@ public abstract class ItemSource
     public abstract void OnClick();
 }
 
-// NOTE:
 public class ItemSourceCrafting : ItemSource
 {
     private readonly uint _recipeId;
@@ -70,17 +69,16 @@ public class ItemSourceExchange : ItemSource
     public override void OnClick() { }
 }
 
-// NOTE:
-public class ItemSourceShop : ItemSource
+public class ItemSourceGilShop : ItemSource
 {
     private readonly uint _shopId;
     private readonly uint _cost;
     private readonly string _npcName;
     private readonly string _location;
 
-    public ItemSourceShop(uint shopId, uint cost, string npcName, string zoneName)
+    public ItemSourceGilShop(uint shopId, uint cost, string npcName, string zoneName)
     {
-        SourceType = SourceType.Shop;
+        SourceType = SourceType.GilShop;
         DisplayIcon = SourceIcons.SourceTypeIconGil;
         _shopId = shopId;
         _cost = cost;
@@ -100,7 +98,6 @@ public class ItemSourceShop : ItemSource
     public override void OnClick() { }
 }
 
-// NOTE:
 public class ItemSourceDesynth : ItemSource
 {
     private readonly uint _desynthSourceId;
@@ -126,16 +123,15 @@ public class ItemSourceDesynth : ItemSource
     public override void OnClick() { }
 }
 
-// NOTE:
-public class ItemSourceCoffer : ItemSource
+public class ItemSourceLoot : ItemSource
 {
     private readonly uint _cofferId;
     private readonly string _cofferName;
 
     // "Sub-source" to link coffers and currencies to duties? or displayed OnHover?
-    public ItemSourceCoffer(Item cofferItem)
+    public ItemSourceLoot(Item cofferItem)
     {
-        SourceType = SourceType.Coffer;
+        SourceType = SourceType.Loot;
         DisplayIcon = cofferItem.Icon;
         _cofferId = cofferItem.RowId;
         _cofferName = cofferItem.Name.ExtractText();
@@ -153,7 +149,6 @@ public class ItemSourceCoffer : ItemSource
     public override void OnClick() { }
 }
 
-// NOTE:
 public class ItemSourceDrop : ItemSource
 {
     private readonly uint _contentId;
@@ -184,7 +179,6 @@ public class ItemSourceDrop : ItemSource
     }
 }
 
-// NOTE:
 public class ItemSourceAchievement : ItemSource
 {
     private readonly uint _achievementId;
@@ -215,7 +209,6 @@ public class ItemSourceAchievement : ItemSource
     }
 }
 
-// NOTE:
 public class ItemSourceVenture : ItemSource
 {
     private readonly uint _ventureType;
@@ -244,23 +237,57 @@ public class ItemSourceVenture : ItemSource
     public override void OnClick() { }
 }
 
-// TODO:
-public class ItemSourceLockbox : ItemSource
+// Almost identical to Loot source.
+public class ItemSourceCoffer : ItemSource
 {
-    private readonly uint _coffer;
-    private readonly uint _territoryId;
+    private readonly uint _cofferId;
+    private readonly string _cofferName;
 
-    public ItemSourceLockbox(uint coffer, uint territoryId)
+    public ItemSourceCoffer(Item cofferItem)
     {
-        SourceType = SourceType.Lockbox;
-        DisplayIcon = SourceIcons.SourceTypeIconTreasure;
-        _coffer = coffer;
-        _territoryId = territoryId;
+        SourceType = SourceType.Coffer;
+        DisplayIcon = cofferItem.Icon;
+        _cofferId = cofferItem.RowId;
+        _cofferName = cofferItem.Name.ExtractText();
     }
 
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Chance to obtain from:\n[{_cofferId}] {_cofferName}";
+#else
+        return $"Chance to obtain from:\n{_cofferName}";
+#endif
+    }
+
+    public override void OnClick() { }
+}
+
+public class ItemSourceAppraisal : ItemSource
+{
+    private readonly uint _containerId;
+    private readonly uint _contentId;
+    private readonly string _containerName;
+    private readonly string _contentName;
+
+    public ItemSourceAppraisal(Item containerItem, ContentFinderCondition contentFinderCondition)
+    {
+        SourceType = SourceType.Appraisal;
+        DisplayIcon = contentFinderCondition.ContentType.Value.Icon;
+
+        _containerId = containerItem.RowId;
+        _containerName = containerItem.Name.ExtractText();
+        _contentId = contentFinderCondition.RowId;
+        _contentName = contentFinderCondition.TerritoryType.Value.PlaceName.Value.Name.ExtractText();
+    }
+
+    public override string AsText()
+    {
+#if DEBUG
+        return $"[{_containerId}] {_containerName}\nFound in: [{_contentId}] {_contentName}";
+#else
+        return $"{_containerName}\nFound in: {_contentName}";
+#endif
     }
 
     public override void OnClick() { }
@@ -288,7 +315,6 @@ public class ItemSourceTreasure : ItemSource
     public override void OnClick() { }
 }
 
-// NOTE:
 public class ItemSourceMarketboard : ItemSource
 {
     public ItemSourceMarketboard()
@@ -308,7 +334,6 @@ public class ItemSourceMarketboard : ItemSource
     }
 }
 
-// NOTE:
 public class ItemSourceMogstore : ItemSource
 {
     private readonly uint _productId;
@@ -335,19 +360,20 @@ public enum SourceType : byte
 {
     Crafting = 0,   // Self explanatory.
     Exchange,       // Special Shop - non-gil-currencies, raids tokens, tomestones, etc.
-    Shop,           // Gil Shops (Gridania/Uldah/Limsa etc.)
+    GilShop,        // Gil Shops (Gridania/Uldah/Limsa etc.)
     Desynth,        // e.g. rare fishing drops
-    Coffer,         // Guaranteed-loot coffers? (e.g. savage gear, paladin arms)
-    Drop,           // Direct drops in duties? (e.g. dungeon gear, extreme weapons)
+    Loot,           // Guaranteed-loot coffers (e.g. savage gear, paladin arms)
+    Drop,           // Direct drops in duties (e.g. dungeon gear, alliance raids, extreme weapons)
     Achievement,    // Items claimed from the achievement menu. Certificates would go under `Exchange`
     Venture,        // e.g. rare ARR gear exclusive to Ventures
-    Lockbox,        // RNG coffers? (e.g. eureka, bozja, island sanctuary)
-    Treasure,       // RNG world drops? (e.g. bunny fates, occult crescent)
+    Coffer,         // RNG coffers consumed by hand (e.g. island sanctuary, keyboard minigame)
+    Appraisal,      // RNG "lockbox" type containers only openable through npcs (e.g. eureka, bozja, deep dungeon)
+    Treasure,       // RNG world drops (e.g. bunny fates, occult crescent)
     Marketboard,    // e.g. old Starlight Celebration set
     Mogstore,       // Items bought at the online store
+    Quest,          // TBD. Might exclude due to their one-off nature
 
-    // There's like 1 fucking item that can directly drop from overworld enemies
-    // Also quest rewards? I think i'll exclude due to their one-off nature
+    // There's also like a singular item that can directly drop from overworld enemies :/
 }
 
 #pragma warning disable format
@@ -365,7 +391,6 @@ internal class SourceIcons
     public const ushort SourceTypeIconCrafting      = 061816;
     public const ushort SourceTypeIconVenture       = 061818;
     public const ushort SourceTypeIconMGP           = 061820;
-    public const ushort SourceTypeIconHeart         = 061827;
     public const ushort SourceTypeIconSpecial       = 061830;
     public const ushort SourceTypeIconFieldOps      = 061837;
     public const ushort SourceTypeIconQuest         = 061839;
