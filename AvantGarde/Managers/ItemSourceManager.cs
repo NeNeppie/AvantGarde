@@ -17,8 +17,12 @@ public class ItemSourceManager : IDisposable
     private readonly ExcelSheet<ContentFinderCondition> _sContentFinder;
     private readonly ExcelSheet<ENpcBase> _sENpcBase;
     private readonly ExcelSheet<ENpcResident> _sENpcResident;
+    private readonly ExcelSheet<InclusionShop> _sInclusionShop;
+    private readonly ExcelSheet<Item> _sItem;
     private readonly ExcelSheet<Map> _sMap;
+    private readonly ExcelSheet<PreHandler> _sPreHandler;
     private readonly ExcelSheet<RecipeLookup> _sRecipeLookup;
+    private readonly ExcelSheet<SpecialShop> _sSpecialShop;
     private readonly ExcelSheet<TopicSelect> _sTopicSelect;
 
     private readonly SubrowExcelSheet<GilShopItem> _sGilShopItem;
@@ -27,11 +31,29 @@ public class ItemSourceManager : IDisposable
     private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
 
     private readonly Dictionary<uint, Map> _eNpcLocations = [];
-    private readonly Dictionary<uint, ItemRelation> _itemEnpcRelation = [];
+    private readonly Dictionary<uint, ItemShopRelation> _itemEnpcRelation = [];
     private readonly Dictionary<uint, RowRef<Item>> _desynthItems = [];
     private readonly Dictionary<uint, RowRef<Item>> _lootCofferItems = [];
     private readonly Dictionary<uint, RowRef<Item>> _rngCofferItems = [];
     private readonly Dictionary<uint, List<(RowRef<Item> Item, RowRef<ContentFinderCondition> Content)>> _appraisedItems = [];
+
+    private static readonly ImmutableHashSet<uint> _currencyBlacklist = ImmutableHashSet.Create(
+            12994u, // Gold Chocobo Feather
+            12995u  // Silver Chocobo Feather
+        );  
+
+    private static readonly Dictionary<uint, uint> _inclusionShopCurrencies = new()
+        {
+            { 1, 28 },    // Poetics
+            { 2, 33913 }, // Purple Crafter Scrip
+            { 4, 33914 }, // Purple Gatherer Scrip
+            { 6, 41784 }, // Orange Crafter Scrip
+            { 7, 41785 }, // Orange Gatherer Scrip
+        };
+
+    private static readonly Dictionary<uint, uint> _tomestoneCurrencies = Service.DalamudDataManager.GetExcelSheet<TomestonesItem>()
+        .Where(row => row.Tomestones.RowId != 0)
+        .ToDictionary(row => row.Tomestones.RowId, row => row.Item.RowId);
 
     public bool IsLoaded { get; private set; } = false;
 
@@ -41,8 +63,12 @@ public class ItemSourceManager : IDisposable
         _sContentFinder = Service.DalamudDataManager.GetExcelSheet<ContentFinderCondition>();
         _sENpcBase = Service.DalamudDataManager.GetExcelSheet<ENpcBase>();
         _sENpcResident = Service.DalamudDataManager.GetExcelSheet<ENpcResident>();
+        _sInclusionShop = Service.DalamudDataManager.GetExcelSheet<InclusionShop>();
+        _sItem = Service.DalamudDataManager.GetExcelSheet<Item>();
         _sMap = Service.DalamudDataManager.GetExcelSheet<Map>();
+        _sPreHandler = Service.DalamudDataManager.GetExcelSheet<PreHandler>();
         _sRecipeLookup = Service.DalamudDataManager.GetExcelSheet<RecipeLookup>();
+        _sSpecialShop = Service.DalamudDataManager.GetExcelSheet<SpecialShop>();
         _sTopicSelect = Service.DalamudDataManager.GetExcelSheet<TopicSelect>();
 
         _sGilShopItem = Service.DalamudDataManager.GetSubrowExcelSheet<GilShopItem>();
@@ -146,13 +172,18 @@ public class ItemSourceManager : IDisposable
                 }
             }
 
-            // Special Shop source (Exchange)
-
-
-            // Regular Shop source (GilShop)
+            // Shop source (Exchange / GilShop)
             if (_itemEnpcRelation.TryGetValue(itemId, out var relation))
             {
-                pair.Value.Add(new ItemSourceGilShop(relation.GilShopId, item.PriceMid, relation.ResidentName, relation.Location));
+                if (relation.CurrencyId == 1)
+                {
+                    pair.Value.Add(new ItemSourceGilShop(relation.ShopId, item.PriceMid, relation.ResidentName, relation.Location));
+                }
+                else
+                {
+                    var currency = _sItem.GetRow(relation.CurrencyId);
+                    pair.Value.Add(new ItemSourceExchange(relation.ShopId, currency, relation.CurrencyCost, relation.ResidentName, relation.Location));
+                }
             }
 
             // Desynthesis source
@@ -323,25 +354,62 @@ public class ItemSourceManager : IDisposable
             if (!_eNpcLocations.TryGetValue(npcBase.RowId, out var map))
                 continue;
 
-            foreach (var data in npcBase.ENpcData.Select(i => i.RowId))
+            foreach (var data in npcBase.ENpcData)
             {
-                if (data >> 16 == 0x0004) // GilShop
-                    AddGilShopItems(data, residentData, map);
-
-                else if (data >> 16 == 0x0032) // TopicSelect (Goes into more GilShops)
-                {
-                    var topic = _sTopicSelect.GetRow(data);
-                    foreach (var topicShop in topic.Shop.Select(i => i.RowId))
-                    {
-                        if (topicShop >> 16 == 0x0004)
-                            AddGilShopItems(topicShop, residentData, map);
-                    }
-                }
+                ResolveShopType(data, residentData, map);
             }
         }
 
         stopwatch.Stop();
         Service.PluginLog.Debug($"Enpcs processed in {stopwatch.Elapsed.TotalMilliseconds}ms");
+    }
+
+    private void ResolveShopType(RowRef rowRef, ENpcResident residentData, Map map)
+    {
+        if (rowRef.Is<GilShop>())
+        {
+            AddGilShopItems(rowRef.RowId, residentData, map);
+        }
+        if (rowRef.Is<SpecialShop>())
+        {
+            AddSpecialShopItems(rowRef.RowId, residentData, map);
+        }
+        if (rowRef.Is<GCShop>())
+        {
+            
+        }
+
+        if (rowRef.Is<TopicSelect>())
+        {
+            var topic = _sTopicSelect.GetRow(rowRef.RowId);
+            foreach (var topicShop in topic.Shop)
+            {
+                ResolveShopType(topicShop, residentData, map);
+            }
+        }
+        if (rowRef.Is<PreHandler>())
+        {
+            var preHandler = _sPreHandler.GetRow(rowRef.RowId);
+            ResolveShopType(preHandler.Target, residentData, map);
+        }
+        if (rowRef.Is<InclusionShop>())
+        {
+            var inclusionShop = _sInclusionShop.GetRow(rowRef.RowId);
+            foreach (var category in inclusionShop.Category)
+            {
+                var series = category.Value.InclusionShopSeries.Value;
+                var specialShops = series.Select(subrow => subrow.SpecialShop);
+
+                foreach (var specialShop in specialShops)
+                {
+                    AddSpecialShopItems(specialShop.Value, residentData, map);
+                }
+            }
+        }   
+        if (rowRef.Is<CustomTalk>())
+        {
+            
+        }
     }
 
     private void AddGilShopItems(uint shopId, ENpcResident resident, Map map)
@@ -350,18 +418,66 @@ public class ItemSourceManager : IDisposable
         var items = shopItems.Select(subrow => subrow.Item.RowId)
                              .Where(_validGearIds.Contains);
 
+        // Storing the gil cost is unnecessary since I can easily get that later
         foreach (var item in items)
-            AddItemRelation(item, shopId, resident, map);
+            AddItemRelation(item, shopId, resident, map, 1);
     }
 
-    private void AddItemRelation(uint itemId, uint gilShopId, ENpcResident resident, Map map)
+    private void AddSpecialShopItems(SpecialShop specialShop, ENpcResident resident, Map map)
+    {
+        foreach (var item in specialShop.Item)
+        {
+            uint currencyItemId = 0;
+            uint currencyCost = 1;
+
+            // I want just the last item as it's usually the actual currency
+            foreach (var costItem in item.ItemCosts.Reverse())
+            {
+                var currencyId = costItem.ItemCost.RowId;
+                if (currencyId == 0 || _currencyBlacklist.Contains(currencyId))
+                    continue;
+
+                currencyItemId = ConvertCurrency(currencyId, specialShop.UseCurrencyType);
+                currencyCost = costItem.CurrencyCost;
+            }
+
+            if (currencyItemId != 0)
+            {
+                foreach (var receiveItem in item.ReceiveItems)
+                {
+                    AddItemRelation(receiveItem.Item.RowId, specialShop.RowId, resident, map, currencyItemId, currencyCost);
+                }
+            }
+        }
+
+        static uint ConvertCurrency(uint currencyItemId, ushort useCurrencyType)
+        {
+            return currencyItemId is >= 10 or 0
+                ? currencyItemId
+                : useCurrencyType switch
+                {
+                    16 => _inclusionShopCurrencies[currencyItemId],
+                    8 => 1u, // Gil
+                    4 => _tomestoneCurrencies[currencyItemId],
+                    _ => currencyItemId
+                };
+        }
+    }
+
+    private void AddSpecialShopItems(uint shopId, ENpcResident resident, Map map)
+    {
+        var specialShop = _sSpecialShop.GetRow(shopId);
+        AddSpecialShopItems(specialShop, resident, map);
+    }
+
+    private void AddItemRelation(uint itemId, uint shopId, ENpcResident resident, Map map, uint currencyId, uint currencyCost = 0)
     {
         var residentName = resident.Singular.ExtractText();
         var mapName = map.PlaceName.Value.Name.ExtractText();
 
         if (!_itemEnpcRelation.ContainsKey(itemId))
-            _itemEnpcRelation[itemId] = new ItemRelation(gilShopId, residentName, mapName);
+            _itemEnpcRelation[itemId] = new ItemShopRelation(shopId, residentName, mapName, currencyId, currencyCost);
     }
 
-    private record ItemRelation(uint GilShopId, string ResidentName, string Location);
+    private record ItemShopRelation(uint ShopId, string ResidentName, string Location, uint CurrencyId, uint CurrencyCost);
 }

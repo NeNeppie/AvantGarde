@@ -45,25 +45,40 @@ public class ItemSourceCrafting : ItemSource
     }
 }
 
-// TODO:
 public class ItemSourceExchange : ItemSource
 {
     private readonly uint _shopId;
-    private readonly uint _currency;
     private readonly uint _cost;
+    private readonly string _npcName;
+    private readonly string _location;
+    private readonly string _currencyName;
 
-    public ItemSourceExchange(uint shopId, uint currency, uint cost)
+    public ItemSourceExchange(uint shopId, Item currency, uint cost, string npcName, string zoneName)
     {
         SourceType = SourceType.Exchange;
-        DisplayIcon = SourceIcons.SourceTypeIconExchange;
+        DisplayIcon = currency.RowId switch
+        {
+            29 => SourceIcons.SourceTypeIconMGP,
+            27 or 10307 or 26533 => SourceIcons.SourceTypeIconHunt,
+            _ => currency.Icon
+        };
+
         _shopId = shopId;
-        _currency = currency;
         _cost = cost;
+        _npcName = npcName;
+        _location = zoneName;
+        
+        var str = currency.Plural.ExtractText();
+        _currencyName = string.Concat(str[0].ToString().ToUpper(), str.AsSpan(1));
     }
 
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Exchanged for: {_currencyName} x{_cost}\n[{_shopId}] {_location} - {_npcName}";
+#else
+        return $"Exchanged for: {_currencyName} x{_cost}\n{_location} - {_npcName}";
+#endif
     }
 
     public override void OnClick() { }
@@ -237,7 +252,6 @@ public class ItemSourceVenture : ItemSource
     public override void OnClick() { }
 }
 
-// Almost identical to Loot source.
 public class ItemSourceCoffer : ItemSource
 {
     private readonly uint _cofferId;
@@ -390,6 +404,7 @@ internal class SourceIcons
     public const ushort SourceTypeIconGathering     = 061815;
     public const ushort SourceTypeIconCrafting      = 061816;
     public const ushort SourceTypeIconVenture       = 061818;
+    public const ushort SourceTypeIconHunt          = 061819;
     public const ushort SourceTypeIconMGP           = 061820;
     public const ushort SourceTypeIconSpecial       = 061830;
     public const ushort SourceTypeIconFieldOps      = 061837;
