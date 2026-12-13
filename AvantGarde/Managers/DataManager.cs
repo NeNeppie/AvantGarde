@@ -42,8 +42,8 @@ public class DataManager : IDisposable
 
     public DataManager()
     {
-        var itemSheet = Service.DalamudDataManager.GetExcelSheet<Item>()!;
-        var stainSheet = Service.DalamudDataManager.GetExcelSheet<Stain>()!;
+        var itemSheet = LuminaUtils.GetSheet<Item>()!;
+        var stainSheet = LuminaUtils.GetSheet<Stain>()!;
 
         // Get all equipable items relevant for Fashion Report. Weapons excluded as those never get hints
         Items = itemSheet!.Where(item => item.EquipSlotCategory.RowId != 0 && item.EquipSlotCategory.Value!.SoulCrystal == 0 
@@ -168,7 +168,7 @@ public class DataManager : IDisposable
     /// <exception cref="NullReferenceException"></exception>
     public static uint GetCategoryID(string category)
     {
-        var themeCategory = Service.DalamudDataManager.GetExcelSheet<FashionCheckThemeCategory>(Service.ClientState.ClientLanguage);
+        var themeCategory = LuminaUtils.GetSheet<FashionCheckThemeCategory>(Service.ClientState.ClientLanguage);
         var matchingCategory = themeCategory?.FirstOrDefault(cat => cat.Name.ExtractText() == category)
             ?? throw new NullReferenceException();
         return matchingCategory.RowId;
@@ -183,7 +183,7 @@ public class DataManager : IDisposable
     /// <exception cref="NullReferenceException"></exception>
     public static uint GetWeeklyThemeID(string weeklyTheme)
     {
-        var sheet = Service.DalamudDataManager.GetExcelSheet<FashionCheckWeeklyTheme>(Service.ClientState.ClientLanguage);
+        var sheet = LuminaUtils.GetSheet<FashionCheckWeeklyTheme>(Service.ClientState.ClientLanguage);
         var matchingRow = sheet?.FirstOrDefault(theme => theme.Name.ExtractText() == weeklyTheme)
             ?? throw new NullReferenceException();
         return matchingRow.RowId;

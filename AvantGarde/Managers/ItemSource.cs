@@ -60,6 +60,7 @@ public class ItemSourceExchange : ItemSource
         {
             29 => SourceIcons.SourceTypeIconMGP,
             27 or 10307 or 26533 => SourceIcons.SourceTypeIconHunt,
+            20 or 21 or 22 => SourceIcons.SourceTypeIconGrandCompany,
             _ => currency.Icon
         };
 
@@ -401,6 +402,7 @@ internal class SourceIcons
     public const ushort SourceTypeIconTrial         = 061804;
     public const ushort SourceTypeIconQuestionMark  = 061807;
     public const ushort SourceTypeIconTreasure      = 061808;
+    public const ushort SourceTypeIconGrandCompany  = 061812;
     public const ushort SourceTypeIconGathering     = 061815;
     public const ushort SourceTypeIconCrafting      = 061816;
     public const ushort SourceTypeIconVenture       = 061818;

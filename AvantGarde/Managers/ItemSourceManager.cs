@@ -17,6 +17,7 @@ public class ItemSourceManager : IDisposable
 {
     private readonly ExcelSheet<Achievement> _sAchievement;
     private readonly ExcelSheet<ContentFinderCondition> _sContentFinder;
+    private readonly ExcelSheet<CustomTalk> _sCustomTalk;
     private readonly ExcelSheet<ENpcBase> _sENpcBase;
     private readonly ExcelSheet<ENpcResident> _sENpcResident;
     private readonly ExcelSheet<InclusionShop> _sInclusionShop;
@@ -38,6 +39,9 @@ public class ItemSourceManager : IDisposable
     private readonly Dictionary<uint, RowRef<Item>> _lootCofferItems = [];
     private readonly Dictionary<uint, RowRef<Item>> _rngCofferItems = [];
     private readonly Dictionary<uint, List<(RowRef<Item> Item, RowRef<ContentFinderCondition> Content)>> _appraisedItems = [];
+
+    private static readonly Type[] _customTalkNestTypes = [typeof(GilShop), typeof(SpecialShop)];
+    private static readonly int _customTalkNestHash = RowRef.CreateTypeHash(_customTalkNestTypes);
 
     private static readonly ImmutableHashSet<uint> _currencyBlacklist = ImmutableHashSet.Create(
             12994u, // Gold Chocobo Feather
@@ -63,6 +67,7 @@ public class ItemSourceManager : IDisposable
     {
         _sAchievement = LuminaUtils.GetSheet<Achievement>();
         _sContentFinder = LuminaUtils.GetSheet<ContentFinderCondition>();
+        _sCustomTalk = LuminaUtils.GetSheet<CustomTalk>();
         _sENpcBase = LuminaUtils.GetSheet<ENpcBase>();
         _sENpcResident = LuminaUtils.GetSheet<ENpcResident>();
         _sInclusionShop = LuminaUtils.GetSheet<InclusionShop>();
@@ -310,6 +315,14 @@ public class ItemSourceManager : IDisposable
         stopwatch.Start();
 
         var levels = LuminaUtils.GetSheet<Level>().Where(level => level.Type == 8);
+        var levelsSupplemental = LuminaUtils.GetSupplementalSheet<ENpcPlace>(CsvLoader.ENpcPlaceResourceName);
+        var extraNpcs = LuminaUtils.GetSupplementalSheet<ENpcShop>(CsvLoader.ENpcShopResourceName)
+            .DistinctBy(row => row.ENpcResidentId)
+            .ToDictionary(row => row.ENpcResidentId, row => row.ShopId);
+
+        // FIXME: Some npcs are straight up missing from level data so they do not get parsed
+        // Need to parse TerritoryType lgb files https://github.com/electr0sheep/ItemVendorLocation/blob/main/ItemVendorLocation/ItemLookup.cs#L517
+        
         foreach (var level in levels)
         {
             var enpc = level.Object.RowId;
@@ -317,7 +330,6 @@ public class ItemSourceManager : IDisposable
                 _eNpcLocations[enpc] = level.Map.Value;
         }
 
-        var levelsSupplemental = LuminaUtils.GetSupplementalSheet<ENpcPlace>(CsvLoader.ENpcPlaceResourceName);
         foreach (var level in levelsSupplemental)
         {
             var enpc = level.ENpcResidentId;
@@ -327,13 +339,26 @@ public class ItemSourceManager : IDisposable
 
         foreach (var npcBase in _sENpcBase)
         {
+            // TODO: FateShop here
+
             var residentData = _sENpcResident.GetRow(npcBase.RowId);
             if (!_eNpcLocations.TryGetValue(npcBase.RowId, out var map))
                 continue;
 
-            foreach (var data in npcBase.ENpcData)
+            if (extraNpcs.TryGetValue(npcBase.RowId, out var shopId))
             {
-                ResolveShopType(data, residentData, map);
+                #pragma warning disable CA1857 // A constant is expected for the parameter
+                // Coincidentally CustomTalk's possible shop types are the same as this Supplemental sheet
+                var rowRef = RowRef.GetFirstValidRowOrUntyped(Service.DalamudDataManager.Excel, shopId, _customTalkNestTypes, _customTalkNestHash);
+                ResolveShopType(rowRef, residentData, map);
+                #pragma warning restore CA1857 // A constant is expected for the parameter
+            }
+            else
+            {
+                foreach (var data in npcBase.ENpcData)
+                {
+                    ResolveShopType(data, residentData, map);
+                }
             }
         }
 
@@ -344,17 +369,13 @@ public class ItemSourceManager : IDisposable
     private void ResolveShopType(RowRef rowRef, ENpcResident residentData, Map map)
     {
         if (rowRef.Is<GilShop>())
-        {
             AddGilShopItems(rowRef.RowId, residentData, map);
-        }
-        if (rowRef.Is<SpecialShop>())
-        {
-            AddSpecialShopItems(rowRef.RowId, residentData, map);
-        }
-        if (rowRef.Is<GCShop>())
-        {
 
-        }
+        if (rowRef.Is<SpecialShop>())
+            AddSpecialShopItems(rowRef.RowId, residentData, map);
+
+        if (rowRef.Is<GCShop>())
+            AddGrandCompanyShopItems(rowRef.RowId, residentData, map);
 
         if (rowRef.Is<TopicSelect>())
         {
@@ -385,7 +406,24 @@ public class ItemSourceManager : IDisposable
         }
         if (rowRef.Is<CustomTalk>())
         {
+            var customTalk = _sCustomTalk.GetRow(rowRef.RowId);
+            var scriptArgs = customTalk.Script.Select(script => script.ScriptArg);
 
+            if (customTalk.SpecialLinks.RowId != 0 && customTalk.SpecialLinks.TryGetValueSubrow<CustomTalkNestHandlers>(out var customTalkNest))
+            {
+                foreach (var subrow in customTalkNest)
+                {
+                    ResolveShopType(subrow.NestHandler, residentData, map);
+                }
+            }
+
+            foreach (var arg in scriptArgs)
+            {
+                #pragma warning disable CA1857 // A constant is expected for the parameter
+                var argRowRef = RowRef.GetFirstValidRowOrUntyped(Service.DalamudDataManager.Excel, arg, _customTalkNestTypes, _customTalkNestHash);
+                ResolveShopType(argRowRef, residentData, map);
+                #pragma warning restore CA1857 // A constant is expected for the parameter
+            }
         }
     }
 
@@ -414,8 +452,17 @@ public class ItemSourceManager : IDisposable
                 if (currencyId == 0 || _currencyBlacklist.Contains(currencyId))
                     continue;
 
-                currencyItemId = ConvertCurrency(currencyId, specialShop.UseCurrencyType);
+                currencyItemId = currencyId is >= 10 or 0
+                    ? currencyId
+                    : specialShop.UseCurrencyType switch
+                    {
+                        16 => _inclusionShopCurrencies[currencyId],
+                        8 => 1u, // Gil
+                        4 => _tomestoneCurrencies[currencyId],
+                        _ => currencyId
+                    };
                 currencyCost = costItem.CurrencyCost;
+                break;
             }
 
             if (currencyItemId != 0)
@@ -426,19 +473,6 @@ public class ItemSourceManager : IDisposable
                 }
             }
         }
-
-        static uint ConvertCurrency(uint currencyItemId, ushort useCurrencyType)
-        {
-            return currencyItemId is >= 10 or 0
-                ? currencyItemId
-                : useCurrencyType switch
-                {
-                    16 => _inclusionShopCurrencies[currencyItemId],
-                    8 => 1u, // Gil
-                    4 => _tomestoneCurrencies[currencyItemId],
-                    _ => currencyItemId
-                };
-        }
     }
 
     private void AddSpecialShopItems(uint shopId, ENpcResident resident, Map map)
@@ -447,6 +481,21 @@ public class ItemSourceManager : IDisposable
         AddSpecialShopItems(specialShop, resident, map);
     }
 
+    private void AddGrandCompanyShopItems(uint shopid, ENpcResident resident, Map map)
+    {
+        // Function is called exactly 3 times, so no need to cache the sheets
+        var grandCompanyId = LuminaUtils.GetSheet<GCShop>().GetRow(shopid).GrandCompany.RowId;
+        var categories = LuminaUtils.GetSheet<GCScripShopCategory>().Where(row => row.GrandCompany.RowId == grandCompanyId && grandCompanyId != 0);
+        var sealId = grandCompanyId + 19;
+        
+        foreach (var category in categories)
+        {
+            var subrows = LuminaUtils.GetSubrowSheet<GCScripShopItem>().GetRow(category.RowId);
+            foreach (var subrow in subrows)
+                AddItemRelation(subrow.Item.RowId, shopid, resident, map, sealId, subrow.CostGCSeals);
+        }
+    }
+    
     private void AddItemRelation(uint itemId, uint shopId, ENpcResident resident, Map map, uint currencyId, uint currencyCost = 0)
     {
         var residentName = resident.Singular.ExtractText();

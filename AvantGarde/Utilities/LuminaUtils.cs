@@ -8,8 +8,10 @@ namespace AvantGarde.Utilities;
 
 public static class LuminaUtils
 {
-    public static ExcelSheet<T> GetSheet<T>() where T : struct, IExcelRow<T> => Service.DalamudDataManager.GetExcelSheet<T>();
-    public static SubrowExcelSheet<T> GetSubrowSheet<T>() where T : struct, IExcelSubrow<T> => Service.DalamudDataManager.GetSubrowExcelSheet<T>();
+    public static ExcelSheet<T> GetSheet<T>(Dalamud.Game.ClientLanguage? language = null) where T : struct, IExcelRow<T> => 
+        Service.DalamudDataManager.GetExcelSheet<T>(language);
+    public static SubrowExcelSheet<T> GetSubrowSheet<T>(Dalamud.Game.ClientLanguage? language = null) where T : struct, IExcelSubrow<T> =>
+        Service.DalamudDataManager.GetSubrowExcelSheet<T>(language);
 
     public static List<T> GetSupplementalSheet<T>(string resourceName) where T : ICsv, new() =>
         CsvLoader.LoadResource<T>(
