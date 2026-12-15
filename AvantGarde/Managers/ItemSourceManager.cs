@@ -20,6 +20,7 @@ public class ItemSourceManager : IDisposable
     private readonly ExcelSheet<CustomTalk> _sCustomTalk;
     private readonly ExcelSheet<ENpcBase> _sENpcBase;
     private readonly ExcelSheet<ENpcResident> _sENpcResident;
+    private readonly ExcelSheet<FateShop> _sFateShop;
     private readonly ExcelSheet<InclusionShop> _sInclusionShop;
     private readonly ExcelSheet<Item> _sItem;
     private readonly ExcelSheet<Map> _sMap;
@@ -34,6 +35,7 @@ public class ItemSourceManager : IDisposable
     private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
 
     private readonly Dictionary<uint, Map> _eNpcLocations = [];
+    // TODO: List<ItemShopRelation> to use both gil and exchange sources on a single item, and for additional exchange sources
     private readonly Dictionary<uint, ItemShopRelation> _itemEnpcRelation = [];
     private readonly Dictionary<uint, RowRef<Item>> _desynthItems = [];
     private readonly Dictionary<uint, RowRef<Item>> _lootCofferItems = [];
@@ -70,6 +72,7 @@ public class ItemSourceManager : IDisposable
         _sCustomTalk = LuminaUtils.GetSheet<CustomTalk>();
         _sENpcBase = LuminaUtils.GetSheet<ENpcBase>();
         _sENpcResident = LuminaUtils.GetSheet<ENpcResident>();
+        _sFateShop = LuminaUtils.GetSheet<FateShop>();
         _sInclusionShop = LuminaUtils.GetSheet<InclusionShop>();
         _sItem = LuminaUtils.GetSheet<Item>();
         _sMap = LuminaUtils.GetSheet<Map>();
@@ -339,11 +342,18 @@ public class ItemSourceManager : IDisposable
 
         foreach (var npcBase in _sENpcBase)
         {
-            // TODO: FateShop here
-
             var residentData = _sENpcResident.GetRow(npcBase.RowId);
             if (!_eNpcLocations.TryGetValue(npcBase.RowId, out var map))
                 continue;
+                
+            if (_sFateShop.TryGetRow(npcBase.RowId, out var fateShop))
+            {
+                foreach (var specialShop in fateShop.SpecialShop)
+                {
+                    if (specialShop.RowId != 0)
+                        AddSpecialShopItems(specialShop.Value, residentData, map);
+                }
+            }
 
             if (extraNpcs.TryGetValue(npcBase.RowId, out var shopId))
             {
