@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Lumina.Data.Files;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using LuminaSupplemental.Excel.Model;
@@ -37,5 +38,15 @@ public static class LuminaUtils
         };
 
         return new RowRef<ContentFinderCondition>(Service.DalamudDataManager.Excel, contentFinderConditionId);
+    }
+
+    public static LgbFile? GetLgbFile(string bgString)
+    {
+        if (string.IsNullOrEmpty(bgString))
+            return null;
+
+        var bg = bgString.Split("/level/", 2)[0];
+        var lgbPath = $"bg/{bg}/level/planevent.lgb";
+        return Service.DalamudDataManager.GetFile<LgbFile>(lgbPath);
     }
 }

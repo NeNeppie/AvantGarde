@@ -34,7 +34,7 @@ public class ItemSourceManager : IDisposable
     private readonly ImmutableHashSet<uint> _validGearIds = [];
     private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
 
-    private readonly Dictionary<uint, Map> _eNpcLocations = [];
+    private readonly Dictionary<uint, RowRef<Map>> _eNpcLocations = [];
     // TODO: List<ItemShopRelation> to use both gil and exchange sources on a single item, and for additional exchange sources
     private readonly Dictionary<uint, ItemShopRelation> _itemEnpcRelation = [];
     private readonly Dictionary<uint, RowRef<Item>> _desynthItems = [];
@@ -317,27 +317,50 @@ public class ItemSourceManager : IDisposable
         var stopwatch = new Stopwatch();
         stopwatch.Start();
 
+        var territories = LuminaUtils.GetSheet<TerritoryType>().Where(territory => territory.ExclusiveType is 0 or 3);
         var levels = LuminaUtils.GetSheet<Level>().Where(level => level.Type == 8);
-        var levelsSupplemental = LuminaUtils.GetSupplementalSheet<ENpcPlace>(CsvLoader.ENpcPlaceResourceName);
-        var extraNpcs = LuminaUtils.GetSupplementalSheet<ENpcShop>(CsvLoader.ENpcShopResourceName)
-            .DistinctBy(row => row.ENpcResidentId)
-            .ToDictionary(row => row.ENpcResidentId, row => row.ShopId);
+        var eNpcPlace = LuminaUtils.GetSupplementalSheet<ENpcPlace>(CsvLoader.ENpcPlaceResourceName);
+        var eNpcShop = LuminaUtils.GetSupplementalSheet<ENpcShop>(CsvLoader.ENpcShopResourceName);
 
-        // FIXME: Some npcs are straight up missing from level data so they do not get parsed
-        // Need to parse TerritoryType lgb files https://github.com/electr0sheep/ItemVendorLocation/blob/main/ItemVendorLocation/ItemLookup.cs#L517
-        
+        // TODO: See if filtering _eNpcLocations by available shopTypes improves performance here or during lookups?
         foreach (var level in levels)
         {
             var enpc = level.Object.RowId;
-            if (!_eNpcLocations.ContainsKey(enpc))
-                _eNpcLocations[enpc] = level.Map.Value;
+            _eNpcLocations.TryAdd(enpc, level.Map);
         }
 
-        foreach (var level in levelsSupplemental)
+        foreach (var level in eNpcPlace)
         {
             var enpc = level.ENpcResidentId;
-            if (!_eNpcLocations.ContainsKey(enpc))
-                _eNpcLocations[enpc] = _sMap.GetRow(level.MapId);
+            _eNpcLocations.TryAdd(enpc, level.Map);
+        }
+
+        // https://github.com/electr0sheep/ItemVendorLocation/blob/main/ItemVendorLocation/ItemLookup.cs#L517
+        foreach (var row in territories)
+        {
+            if (row.Bg.IsEmpty)
+                continue;
+
+            var lgbFile = LuminaUtils.GetLgbFile(row.Bg.ExtractText());
+            if (lgbFile is null)
+                continue;
+
+            foreach (var layer in lgbFile.Layers)
+            {
+                foreach (var instanceObject in layer.InstanceObjects)
+                {
+                    if (instanceObject.AssetType != Lumina.Data.Parsing.Layer.LayerEntryType.EventNPC)
+                        continue;
+
+                    var enpc = (Lumina.Data.Parsing.Layer.LayerCommon.ENPCInstanceObject)instanceObject.Object;
+                    var enpcId = enpc.ParentData.ParentData.BaseId;
+
+                    if (enpcId == 0)
+                        continue;
+                    
+                    _eNpcLocations.TryAdd(enpcId, row.Map);
+                }
+            }
         }
 
         foreach (var npcBase in _sENpcBase)
@@ -355,28 +378,53 @@ public class ItemSourceManager : IDisposable
                 }
             }
 
-            if (extraNpcs.TryGetValue(npcBase.RowId, out var shopId))
+            foreach (var data in npcBase.ENpcData)
             {
-                #pragma warning disable CA1857 // A constant is expected for the parameter
-                // Coincidentally CustomTalk's possible shop types are the same as this Supplemental sheet
-                var rowRef = RowRef.GetFirstValidRowOrUntyped(Service.DalamudDataManager.Excel, shopId, _customTalkNestTypes, _customTalkNestHash);
-                ResolveShopType(rowRef, residentData, map);
-                #pragma warning restore CA1857 // A constant is expected for the parameter
+                ResolveShopType(data, residentData, map);
             }
-            else
-            {
-                foreach (var data in npcBase.ENpcData)
-                {
-                    ResolveShopType(data, residentData, map);
-                }
-            }
+
+            // Some npcs have shops that seemingly don't show up anywhere
+            ResolveUnknownVendors(npcBase.RowId, residentData, map);
+        }
+
+        foreach (var npcExtra in eNpcShop)
+        {
+            var residentData = _sENpcResident.GetRow(npcExtra.ENpcResidentId);
+            if (!_eNpcLocations.TryGetValue(npcExtra.ENpcResidentId, out var map))
+                continue;
+
+            #pragma warning disable CA1857 // A constant is expected for the parameter
+            // Coincidentally CustomTalk's possible shop types are the same as this Supplemental sheet
+            var rowRef = RowRef.GetFirstValidRowOrUntyped(Service.DalamudDataManager.Excel, npcExtra.ShopId, _customTalkNestTypes, _customTalkNestHash);
+            ResolveShopType(rowRef, residentData, map);
+            #pragma warning restore CA1857 // A constant is expected for the parameter
         }
 
         stopwatch.Stop();
         Service.PluginLog.Debug($"Enpcs processed in {stopwatch.Elapsed.TotalMilliseconds}ms");
     }
 
-    private void ResolveShopType(RowRef rowRef, ENpcResident residentData, Map map)
+    private void ResolveUnknownVendors(uint enpcId, ENpcResident residentData, RowRef<Map> map)
+    {
+        switch (enpcId)
+        {
+            case 1018655: // Disreputable Priest (Makai vendor)
+                AddSpecialShopItems(1770537, residentData, map); // DoW II (Gunbreaker and Reaper)
+                break;
+            case 1043463: // Horrendous Hoarder (Island Sanctuary vendor)
+                AddSpecialShopItems(1770659, residentData, map); // Seafarer's Cowries Gear Exchange
+                break;
+            case 1026496: // Eureka Pyros Expedition Artisan
+                AddSpecialShopItems(1769928, residentData, map); // Elemental Armor
+                break;
+            case 1027123: // Eurkea Hydatos Expedition Artisan
+                AddSpecialShopItems(1769934, residentData, map); // Elemental Armor +1
+                AddSpecialShopItems(1769935, residentData, map); // Elemental Armor +2
+                break;
+        }
+    }
+
+    private void ResolveShopType(RowRef rowRef, ENpcResident residentData, RowRef<Map> map)
     {
         if (rowRef.Is<GilShop>())
             AddGilShopItems(rowRef.RowId, residentData, map);
@@ -437,7 +485,7 @@ public class ItemSourceManager : IDisposable
         }
     }
 
-    private void AddGilShopItems(uint shopId, ENpcResident resident, Map map)
+    private void AddGilShopItems(uint shopId, ENpcResident resident, RowRef<Map> map)
     {
         var shopItems = _sGilShopItem.GetRow(shopId);
         var items = shopItems.Select(subrow => subrow.Item.RowId)
@@ -448,7 +496,7 @@ public class ItemSourceManager : IDisposable
             AddItemRelation(item, shopId, resident, map, 1);
     }
 
-    private void AddSpecialShopItems(SpecialShop specialShop, ENpcResident resident, Map map)
+    private void AddSpecialShopItems(SpecialShop specialShop, ENpcResident resident, RowRef<Map> map)
     {
         foreach (var item in specialShop.Item)
         {
@@ -475,23 +523,23 @@ public class ItemSourceManager : IDisposable
                 break;
             }
 
-            if (currencyItemId != 0)
+            if (currencyItemId == 0)
+                continue;
+
+            foreach (var receiveItem in item.ReceiveItems.Where(item => _validGearIds.Contains(item.Item.RowId)))
             {
-                foreach (var receiveItem in item.ReceiveItems)
-                {
-                    AddItemRelation(receiveItem.Item.RowId, specialShop.RowId, resident, map, currencyItemId, currencyCost);
-                }
+                AddItemRelation(receiveItem.Item.RowId, specialShop.RowId, resident, map, currencyItemId, currencyCost);
             }
         }
     }
 
-    private void AddSpecialShopItems(uint shopId, ENpcResident resident, Map map)
+    private void AddSpecialShopItems(uint shopId, ENpcResident resident, RowRef<Map> map)
     {
         var specialShop = _sSpecialShop.GetRow(shopId);
         AddSpecialShopItems(specialShop, resident, map);
     }
 
-    private void AddGrandCompanyShopItems(uint shopid, ENpcResident resident, Map map)
+    private void AddGrandCompanyShopItems(uint shopid, ENpcResident resident, RowRef<Map> map)
     {
         // Function is called exactly 3 times, so no need to cache the sheets
         var grandCompanyId = LuminaUtils.GetSheet<GCShop>().GetRow(shopid).GrandCompany.RowId;
@@ -506,10 +554,13 @@ public class ItemSourceManager : IDisposable
         }
     }
     
-    private void AddItemRelation(uint itemId, uint shopId, ENpcResident resident, Map map, uint currencyId, uint currencyCost = 0)
+    private void AddItemRelation(uint itemId, uint shopId, ENpcResident resident, RowRef<Map> map, uint currencyId, uint currencyCost = 0)
     {
+        if (itemId == 0 || shopId == 0)
+            return;
+
         var residentName = resident.Singular.ExtractText();
-        var mapName = map.PlaceName.Value.Name.ExtractText();
+        var mapName = map.Value.PlaceName.Value.Name.ExtractText();
 
         if (!_itemEnpcRelation.ContainsKey(itemId))
             _itemEnpcRelation[itemId] = new ItemShopRelation(shopId, residentName, mapName, currencyId, currencyCost);

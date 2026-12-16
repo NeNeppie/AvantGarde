@@ -58,7 +58,7 @@ public class ItemSourceExchange : ItemSource
         SourceType = SourceType.Exchange;
         DisplayIcon = currency.RowId switch
         {
-            29 => SourceIcons.SourceTypeIconMGP,
+            29 or 41629 or 52322 => SourceIcons.SourceTypeIconMGP,
             27 or 10307 or 26533 => SourceIcons.SourceTypeIconHunt,
             20 or 21 or 22 => SourceIcons.SourceTypeIconGrandCompany,
             _ => currency.Icon
