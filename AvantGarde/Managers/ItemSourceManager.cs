@@ -152,6 +152,12 @@ public class ItemSourceManager : IDisposable
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => i.ContentFinderConditionId);
 
+        var FieldOpChestItems = LuminaUtils.GetSupplementalSheet<FieldOpCoffer>(CsvLoader.FieldOpCofferResourceName)
+            .Where(i => _validGearIds.Contains(i.ItemId) && i.Probability != null)
+            .OrderByDescending(i => i.Probability)
+            .DistinctBy(i => i.ItemId)
+            .ToDictionary(i => i.ItemId, i => (i.Type, Tier: i.CofferType, Probability: (decimal)i.Probability!));
+
         foreach (var i in dungeonDropItems)
             dutyChestDrops[i.Key] = i.Value;
 
@@ -253,7 +259,11 @@ public class ItemSourceManager : IDisposable
             }
 
             // "Overworld" Treasure Chest source
-
+            if (FieldOpChestItems.TryGetValue(itemId, out var infoTuple))
+            {
+                var contentFinderCondition = _sContentFinder.GetRow(infoTuple.Type.GetContentFinderConditionId());
+                pair.Value.Add(new ItemSourceTreasure(infoTuple.Type, infoTuple.Tier, contentFinderCondition, infoTuple.Probability));
+            }
 
             // Marketboard source
             if (item.ItemSearchCategory.RowId != 0)
@@ -280,7 +290,9 @@ public class ItemSourceManager : IDisposable
 
         foreach (var itemData in itemSupplement)
         {
-            switch (itemData.ItemSupplementSource)
+            var source = itemData.ItemSupplementSource;
+
+            switch (source)
             {
                 case ItemSupplementSource.Desynth:
                     _desynthItems[itemData.ItemId] = itemData.SourceItem;
@@ -292,13 +304,6 @@ public class ItemSourceManager : IDisposable
 
                 case ItemSupplementSource.Coffer:
                     _rngCofferItems[itemData.ItemId] = itemData.SourceItem;
-                    break;
-
-                case ItemSupplementSource.PalaceOfTheDead or ItemSupplementSource.HeavenOnHigh or
-                    ItemSupplementSource.EurekaOrthos or ItemSupplementSource.PilgrimsTraverse:
-                case ItemSupplementSource.Anemos or ItemSupplementSource.Pagos or
-                    ItemSupplementSource.Pyros or ItemSupplementSource.Hydatos: // Pyros and Hydatos don't drop gear, but having them here just in case.
-                    AddAppraisedItem(itemData.ItemId, itemData.SourceItem, LuminaUtils.SupplementSourceToContentId(itemData.ItemSupplementSource));
                     break;
 
                 case ItemSupplementSource.Bozja:
@@ -314,6 +319,12 @@ public class ItemSourceManager : IDisposable
                     }
                     break;
             };
+
+            if (source.IsFromDeepDungeon || source.IsFromEureka)
+            {
+                AddAppraisedItem(itemData.ItemId, itemData.SourceItem, LuminaUtils.SupplementSourceToContentId(itemData.ItemSupplementSource));
+                continue;
+            }
         }
     }
 

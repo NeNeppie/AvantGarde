@@ -1,5 +1,6 @@
 using System;
 using Lumina.Excel.Sheets;
+using LuminaSupplemental.Excel.Model;
 
 namespace AvantGarde.Managers;
 
@@ -289,7 +290,6 @@ public class ItemSourceAppraisal : ItemSource
     {
         SourceType = SourceType.Appraisal;
         DisplayIcon = contentFinderCondition.ContentType.Value.Icon;
-
         _containerId = containerItem.RowId;
         _containerName = containerItem.Name.ExtractText();
         _contentId = contentFinderCondition.RowId;
@@ -308,23 +308,40 @@ public class ItemSourceAppraisal : ItemSource
     public override void OnClick() { }
 }
 
-// TODO:
 public class ItemSourceTreasure : ItemSource
 {
-    private readonly uint _source;
-    private readonly uint _territoryId;
+    private readonly uint _contentId;
+    private readonly decimal _pct; // Show on hover?
+    private readonly string _chestTier;
+    private readonly string _chestSourceName;
+    private readonly string _contentName;
 
-    public ItemSourceTreasure(uint source, uint territoryId)
+    public ItemSourceTreasure(FieldOpType fieldOpType, FieldOpCofferType chestTier, ContentFinderCondition contentFinderCondition, decimal probability)
     {
         SourceType = SourceType.Treasure;
         DisplayIcon = SourceIcons.SourceTypeIconTreasure;
-        _source = source;
-        _territoryId = territoryId;
+        _chestTier = chestTier.ToString();
+        _contentId = contentFinderCondition.RowId;
+        _pct = probability;
+
+        _chestSourceName = fieldOpType switch
+        {
+            FieldOpType.OccultTreasure or FieldOpType.OccultNorthHornTreasure => "treasure chests",
+            FieldOpType.OccultPot or FieldOpType.OccultNorthHornPot => "Persistent Pots",
+            _ => "Happy Bunnies"
+        };
+
+        var str = contentFinderCondition.Name.ExtractText();
+        _contentName = string.Concat(str[0].ToString().ToUpper(), str.AsSpan(1));
     }
 
     public override string AsText()
     {
-        throw new NotImplementedException();
+#if DEBUG
+        return $"Possible reward from {_chestSourceName} - {_chestTier}\n[{_contentId}] {_contentName}";
+#else
+        return $"Possible reward from {_chestSourceName} - {_chestTier}\n{_contentName}";
+#endif
     }
 
     public override void OnClick() { }
@@ -343,10 +360,7 @@ public class ItemSourceMarketboard : ItemSource
         return "Sold on the Marketboard";
     }
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException(); // Can include data from Universalis in the future
-    }
+    public override void OnClick() { } // Can include data from Universalis in the future
 }
 
 public class ItemSourceMogstore : ItemSource
