@@ -35,8 +35,7 @@ public class ItemSourceManager : IDisposable
     private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
 
     private readonly Dictionary<uint, RowRef<Map>> _eNpcLocations = [];
-    // TODO: List<ItemShopRelation> to use both gil and exchange sources on a single item, and for additional exchange sources
-    private readonly Dictionary<uint, ItemShopRelation> _itemEnpcRelation = [];
+    private readonly Dictionary<uint, HashSet<ItemShopRelation>> _itemEnpcRelation = [];
     private readonly Dictionary<uint, RowRef<Item>> _desynthItems = [];
     private readonly Dictionary<uint, RowRef<Item>> _lootCofferItems = [];
     private readonly Dictionary<uint, RowRef<Item>> _rngCofferItems = [];
@@ -175,18 +174,36 @@ public class ItemSourceManager : IDisposable
                 }
             }
 
-            // Shop source (Exchange / GilShop)
-            if (_itemEnpcRelation.TryGetValue(itemId, out var relation))
+            // Online Store source (Mogstore)
+            var hasMogstoreSource = false;
+            if (storeItems.TryGetValue(itemId, out var storeId))
             {
-                if (relation.CurrencyId == 1)
+                pair.Value.Add(new ItemSourceMogstore(storeId));
+                hasMogstoreSource = true;
+            }
+
+            // Shop source (Exchange / GilShop)
+            if (_itemEnpcRelation.TryGetValue(itemId, out var relations))
+            {
+                foreach (var relation in relations)
                 {
-                    pair.Value.Add(new ItemSourceGilShop(relation.ShopId, item.PriceMid, relation.ResidentName, relation.Location));
+                    if (relation.CurrencyId == 1)
+                    {
+                        pair.Value.Add(new ItemSourceGilShop(relation.ShopId, relation.CurrencyCost ?? item.PriceMid, relation.ResidentName, relation.Location));
+                    }
+                    else if (!hasMogstoreSource)
+                    {
+                        var currency = _sItem.GetRow(relation.CurrencyId);
+                        pair.Value.Add(new ItemSourceExchange(relation.ShopId, currency, relation.CurrencyCost ?? 0, relation.ResidentName, relation.Location));
+                    }
                 }
-                else
-                {
-                    var currency = _sItem.GetRow(relation.CurrencyId);
-                    pair.Value.Add(new ItemSourceExchange(relation.ShopId, currency, relation.CurrencyCost, relation.ResidentName, relation.Location));
-                }
+            }
+
+            // This is just to filter out unattainable sources of old seasonal event items
+            if (hasMogstoreSource)
+            {
+                TryAddKeyValuePair(pair);
+                continue;
             }
 
             // Desynthesis source
@@ -235,7 +252,6 @@ public class ItemSourceManager : IDisposable
                 }
             }
 
-
             // "Overworld" Treasure Chest source
 
 
@@ -245,17 +261,16 @@ public class ItemSourceManager : IDisposable
                 pair.Value.Add(new ItemSourceMarketboard());
             }
 
-            // Online Store source (Mogstore)
-            if (storeItems.TryGetValue(itemId, out var storeId))
-            {
-                pair.Value.Add(new ItemSourceMogstore(storeId));
-            }
-
-            if (pair.Value.Count != 0)
-                pairs.Add(pair);
+            TryAddKeyValuePair(pair);
         }
 
         return pairs.ToFrozenDictionary();
+
+        void TryAddKeyValuePair(KeyValuePair<uint, List<ItemSource>> pair)
+        {
+            if (pair.Value.Count != 0)
+                pairs.Add(pair);
+        }
     }
 
     private void ProcessItemSupplement()
@@ -322,7 +337,6 @@ public class ItemSourceManager : IDisposable
         var eNpcPlace = LuminaUtils.GetSupplementalSheet<ENpcPlace>(CsvLoader.ENpcPlaceResourceName);
         var eNpcShop = LuminaUtils.GetSupplementalSheet<ENpcShop>(CsvLoader.ENpcShopResourceName);
 
-        // TODO: See if filtering _eNpcLocations by available shopTypes improves performance here or during lookups?
         foreach (var level in levels)
         {
             var enpc = level.Object.RowId;
@@ -362,6 +376,8 @@ public class ItemSourceManager : IDisposable
                 }
             }
         }
+
+        Service.PluginLog.Debug($"Enpc location data processed in {stopwatch.Elapsed.TotalMilliseconds}ms");
 
         foreach (var npcBase in _sENpcBase)
         {
@@ -515,8 +531,9 @@ public class ItemSourceManager : IDisposable
                     : specialShop.UseCurrencyType switch
                     {
                         16 => _inclusionShopCurrencies[currencyId],
-                        8 => 1u, // Gil
+                        8 => 1u, // Technically Gil but it's free
                         4 => _tomestoneCurrencies[currencyId],
+                        2 => 0u, // Old, unobtainable gear augmentation
                         _ => currencyId
                     };
                 currencyCost = costItem.CurrencyCost;
@@ -554,7 +571,7 @@ public class ItemSourceManager : IDisposable
         }
     }
     
-    private void AddItemRelation(uint itemId, uint shopId, ENpcResident resident, RowRef<Map> map, uint currencyId, uint currencyCost = 0)
+    private void AddItemRelation(uint itemId, uint shopId, ENpcResident resident, RowRef<Map> map, uint currencyId, uint? currencyCost = null)
     {
         if (itemId == 0 || shopId == 0)
             return;
@@ -563,8 +580,15 @@ public class ItemSourceManager : IDisposable
         var mapName = map.Value.PlaceName.Value.Name.ExtractText();
 
         if (!_itemEnpcRelation.ContainsKey(itemId))
-            _itemEnpcRelation[itemId] = new ItemShopRelation(shopId, residentName, mapName, currencyId, currencyCost);
+            _itemEnpcRelation[itemId] = new HashSet<ItemShopRelation>(ItemShopRelationComparer);
+
+        _itemEnpcRelation[itemId].Add(new ItemShopRelation(shopId, residentName, mapName, currencyId, currencyCost));
     }
 
-    private record ItemShopRelation(uint ShopId, string ResidentName, string Location, uint CurrencyId, uint CurrencyCost);
+    private record ItemShopRelation(uint ShopId, string ResidentName, string Location, uint CurrencyId, uint? CurrencyCost);
+
+    private static readonly EqualityComparer<ItemShopRelation> ItemShopRelationComparer = EqualityComparer<ItemShopRelation>.Create(
+        (x, y) => x!.CurrencyId == y!.CurrencyId,
+        x => x.CurrencyId.GetHashCode()
+    );
 }
