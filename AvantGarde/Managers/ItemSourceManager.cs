@@ -9,6 +9,7 @@ using Lumina.Excel.Sheets;
 using LuminaSupplemental.Excel.Model;
 using LuminaSupplemental.Excel.Services;
 
+using AvantGarde.Models;
 using AvantGarde.Utilities;
 
 namespace AvantGarde.Managers;
@@ -23,7 +24,6 @@ public class ItemSourceManager : IDisposable
     private readonly ExcelSheet<FateShop> _sFateShop;
     private readonly ExcelSheet<InclusionShop> _sInclusionShop;
     private readonly ExcelSheet<Item> _sItem;
-    private readonly ExcelSheet<Map> _sMap;
     private readonly ExcelSheet<PreHandler> _sPreHandler;
     private readonly ExcelSheet<RecipeLookup> _sRecipeLookup;
     private readonly ExcelSheet<SpecialShop> _sSpecialShop;
@@ -74,7 +74,6 @@ public class ItemSourceManager : IDisposable
         _sFateShop = LuminaUtils.GetSheet<FateShop>();
         _sInclusionShop = LuminaUtils.GetSheet<InclusionShop>();
         _sItem = LuminaUtils.GetSheet<Item>();
-        _sMap = LuminaUtils.GetSheet<Map>();
         _sPreHandler = LuminaUtils.GetSheet<PreHandler>();
         _sRecipeLookup = LuminaUtils.GetSheet<RecipeLookup>();
         _sSpecialShop = LuminaUtils.GetSheet<SpecialShop>();
@@ -283,6 +282,7 @@ public class ItemSourceManager : IDisposable
         }
     }
 
+    // TODO: Add probabilities to all thingies here
     private void ProcessItemSupplement()
     {
         var itemSupplement = LuminaUtils.GetSupplementalSheet<ItemSupplement>(CsvLoader.ItemSupplementResourceName)

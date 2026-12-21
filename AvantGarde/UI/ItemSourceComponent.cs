@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
-using AvantGarde.Managers;
+using AvantGarde.Models;
 using AvantGarde.Utilities;
 
 namespace AvantGarde.UI;
@@ -13,8 +13,8 @@ public class ItemSourceComponent
 {
     public static void DrawUnknown()
     {
-        if (ImGuiUtils.GameIcon(SourceIcons.SourceTypeIconQuestionMark))
-                ImGui.SameLine();
+        if (ImGuiUtils.GameIcon(SourceIcons.ContentIconQuestionMark))
+            ImGui.SameLine();
 
         ImGui.Text("Unknown Source!\nWork In Progress...");
     }
