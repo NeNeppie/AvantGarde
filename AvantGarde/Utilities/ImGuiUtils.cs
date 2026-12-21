@@ -22,6 +22,7 @@ public static class ImGuiUtils
     public static Vector4 GetDefaultColor(ImGuiCol col) => ImGui.ColorConvertU32ToFloat4(ImGui.GetColorU32(col));
 
     public static Vector4 TextColor => GetDefaultColor(ImGuiCol.Text);
+    public static Vector4 TextColor70 => TextColor with { W = 0.7f };
     public static Vector4 TextColor50 => TextColor with { W = 0.5f };
     #endregion
 
@@ -141,4 +142,11 @@ public static class ImGuiUtils
 
         return child;
     }
+}
+
+public interface IHyperlinkHoverable
+{
+    string Url { get; protected init; }
+
+    void AddUrlTooltip() => ImGuiUtils.HyperlinkTooltip(Url);
 }

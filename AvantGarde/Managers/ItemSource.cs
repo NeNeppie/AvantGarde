@@ -1,30 +1,33 @@
 using System;
+using System.Diagnostics;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel.Sheets;
 using LuminaSupplemental.Excel.Model;
 
+using AvantGarde.Utilities;
+
 namespace AvantGarde.Managers;
 
-public abstract class ItemSource
+public abstract class PlainItemSource(SourceType sourceType)
 {
-    public SourceType SourceType { get; protected init; }
-    public uint DisplayIcon { get; protected init; }
+    public SourceType SourceType { get; protected init; } = sourceType;
+    public uint Icon { get; protected init; }
 
-    public abstract string AsText();
-    // public abstract void OnHover();
-    public abstract void OnClick();
+    public abstract string GetInfo();
+    public virtual string? GetTooltip() => null;
+    public virtual void OnClick() { }
 }
 
-public class ItemSourceCrafting : ItemSource
+public class ItemSourceCrafting : PlainItemSource
 {
     private readonly uint _recipeId;
     private readonly uint _recipeLevel;
     private readonly string _craftType;
     private readonly string? _recipeMasterBook;
 
-    public ItemSourceCrafting(Recipe recipe)
+    public ItemSourceCrafting(Recipe recipe) : base(SourceType.Crafting)
     {
-        SourceType = SourceType.Crafting;
-        DisplayIcon = SourceIcons.SourceTypeIconCrafting;
+        Icon = SourceIcons.SourceTypeIconCrafting;
         _recipeId = recipe.RowId;
         _recipeLevel = recipe.RecipeLevelTable.Value.ClassJobLevel;
         _craftType = recipe.CraftType.Value.Name.ExtractText();
@@ -33,20 +36,26 @@ public class ItemSourceCrafting : ItemSource
         _recipeMasterBook = string.IsNullOrEmpty(secretRecipeBook) ? null : secretRecipeBook;
     }
 
-    public override string AsText() =>
-#if DEBUG
-        $"Made via {_craftType}\n[{_recipeId}] {_recipeMasterBook ?? $"Recipe Lv. {_recipeLevel}"}";
-#else
-        $"Made via {_craftType}\n{_recipeMasterBook ?? $"Recipe Lv. {_recipeLevel}"}";
-#endif
-
-    public override void OnClick()
+    public override string GetInfo()
     {
-        throw new NotImplementedException(); // Open crafting menu on recipe
+#if DEBUG
+        return $"Made via {_craftType}\n[{_recipeId}] {_recipeMasterBook ?? $"Recipe Lv. {_recipeLevel}"}";
+#else
+        return $"Made via {_craftType}\n{_recipeMasterBook ?? $"Recipe Lv. {_recipeLevel}"}";
+#endif
+    }
+
+    public override string? GetTooltip() => "Click to open in crafting window";
+
+    public override unsafe void OnClick()
+    {
+        var agentRecipeNote = AgentRecipeNote.Instance();
+        if (agentRecipeNote->IsActivatable())
+            agentRecipeNote->OpenRecipeByRecipeId(_recipeId);
     }
 }
 
-public class ItemSourceExchange : ItemSource
+public class ItemSourceExchange : PlainItemSource
 {
     private readonly uint _shopId;
     private readonly uint _cost;
@@ -54,10 +63,9 @@ public class ItemSourceExchange : ItemSource
     private readonly string _location;
     private readonly string _currencyName;
 
-    public ItemSourceExchange(uint shopId, Item currency, uint cost, string npcName, string zoneName)
+    public ItemSourceExchange(uint shopId, Item currency, uint cost, string npcName, string zoneName) : base(SourceType.Exchange)
     {
-        SourceType = SourceType.Exchange;
-        DisplayIcon = currency.RowId switch
+        Icon = currency.RowId switch
         {
             29 or 41629 or 52322 => SourceIcons.SourceTypeIconMGP,
             27 or 10307 or 26533 => SourceIcons.SourceTypeIconHunt,
@@ -74,7 +82,7 @@ public class ItemSourceExchange : ItemSource
         _currencyName = string.Concat(str[0].ToString().ToUpper(), str.AsSpan(1));
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Exchanged for: {_currencyName} x{_cost}\n[{_shopId}] {_location} - {_npcName}";
@@ -83,27 +91,26 @@ public class ItemSourceExchange : ItemSource
 #endif
     }
 
-    public override void OnClick() { }
+    // TODO: Item Vendor Location IPC
 }
 
-public class ItemSourceGilShop : ItemSource
+public class ItemSourceGilShop : PlainItemSource
 {
     private readonly uint _shopId;
     private readonly uint _cost;
     private readonly string _npcName;
     private readonly string _location;
 
-    public ItemSourceGilShop(uint shopId, uint cost, string npcName, string zoneName)
+    public ItemSourceGilShop(uint shopId, uint cost, string npcName, string zoneName) : base(SourceType.GilShop)
     {
-        SourceType = SourceType.GilShop;
-        DisplayIcon = SourceIcons.SourceTypeIconGil;
+        Icon = SourceIcons.SourceTypeIconGil;
         _shopId = shopId;
         _cost = cost;
         _npcName = npcName;
         _location = zoneName;
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Sold for {_cost}\xE049\n[{_shopId}] {_location} - {_npcName}";
@@ -112,23 +119,22 @@ public class ItemSourceGilShop : ItemSource
 #endif
     }
 
-    public override void OnClick() { }
+    // TODO: Item Vendor Location IPC
 }
 
-public class ItemSourceDesynth : ItemSource
+public class ItemSourceDesynth : PlainItemSource
 {
     private readonly uint _desynthSourceId;
     private readonly string _desynthSourceName;
 
-    public ItemSourceDesynth(Item desynthSource)
+    public ItemSourceDesynth(Item desynthSource) : base(SourceType.Desynth)
     {
-        SourceType = SourceType.Desynth;
-        DisplayIcon = desynthSource.Icon;
+        Icon = desynthSource.Icon;
         _desynthSourceId = desynthSource.RowId;
         _desynthSourceName = desynthSource.Name.ExtractText();
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Chance from Desynthesis:\n[{_desynthSourceId}] {_desynthSourceName}";
@@ -137,24 +143,23 @@ public class ItemSourceDesynth : ItemSource
 #endif
     }
 
-    public override void OnClick() { }
+    public override string? GetTooltip() => null; // Probability?
 }
 
-public class ItemSourceLoot : ItemSource
+public class ItemSourceLoot : PlainItemSource
 {
     private readonly uint _cofferId;
     private readonly string _cofferName;
 
     // "Sub-source" to link coffers and currencies to duties? or displayed OnHover?
-    public ItemSourceLoot(Item cofferItem)
+    public ItemSourceLoot(Item cofferItem) : base(SourceType.Loot)
     {
-        SourceType = SourceType.Loot;
-        DisplayIcon = cofferItem.Icon;
+        Icon = cofferItem.Icon;
         _cofferId = cofferItem.RowId;
         _cofferName = cofferItem.Name.ExtractText();
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Obtained from:\n[{_cofferId}] {_cofferName}";
@@ -162,26 +167,23 @@ public class ItemSourceLoot : ItemSource
         return $"Obtained from:\n{_cofferName}";
 #endif
     }
-
-    public override void OnClick() { }
 }
 
-public class ItemSourceDrop : ItemSource
+public class ItemSourceDrop : PlainItemSource
 {
     private readonly uint _contentId;
     private readonly string? _contentName = null;
 
-    public ItemSourceDrop(ContentFinderCondition contentFinderCondition)
+    public ItemSourceDrop(ContentFinderCondition contentFinderCondition) : base(SourceType.Drop)
     {
-        SourceType = SourceType.Drop;
-        DisplayIcon = contentFinderCondition.ContentType.Value.Icon;
+        Icon = contentFinderCondition.ContentType.Value.Icon;
         _contentId = contentFinderCondition.RowId;
 
         var str = contentFinderCondition.Name.ExtractText();
         _contentName = string.Concat(str[0].ToString().ToUpper(), str.AsSpan(1));
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Drops from: [{_contentId}]\n{_contentName}";
@@ -190,28 +192,31 @@ public class ItemSourceDrop : ItemSource
 #endif
     }
 
-    public override void OnClick()
+    public override string? GetTooltip() => "Click to open duty in Duty Finder";
+
+    public override unsafe void OnClick()
     {
-        throw new NotImplementedException(); // Open duty finder tab?
+        var agentContentsFinder = AgentContentsFinder.Instance();
+        if (agentContentsFinder->IsActivatable())
+            agentContentsFinder->OpenRegularDuty(_contentId);
     }
 }
 
-public class ItemSourceAchievement : ItemSource
+public class ItemSourceAchievement : PlainItemSource
 {
     private readonly uint _achievementId;
     private readonly string _achievementName;
-    private readonly string _achievementDesc; // Draw achievement description OnHover
+    private readonly string _achievementDesc;
 
-    public ItemSourceAchievement(Achievement achievement)
+    public ItemSourceAchievement(Achievement achievement) : base(SourceType.Achievement)
     {
-        SourceType = SourceType.Achievement;
-        DisplayIcon = SourceIcons.SourceTypeIconAchievement;
+        Icon = SourceIcons.SourceTypeIconAchievement;
         _achievementId = achievement.RowId;
         _achievementName = achievement.Name.ExtractText();
         _achievementDesc = achievement.Description.ExtractText();
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Achievement Reward:\n[{_achievementId}] \"{_achievementName}\"";
@@ -220,54 +225,55 @@ public class ItemSourceAchievement : ItemSource
 #endif
     }
 
-    public override void OnClick()
+    public override string? GetTooltip() => $"{_achievementDesc}\nClick for more info...";
+
+    public override unsafe void OnClick()
     {
-        throw new NotImplementedException(); // Open achievement tab?
+        var agentAchievement = AgentAchievement.Instance();
+        if (agentAchievement->IsActivatable())
+            agentAchievement->OpenById(_achievementId);
     }
 }
 
-public class ItemSourceVenture : ItemSource
+public class ItemSourceVenture : PlainItemSource
 {
     private readonly uint _ventureType;
     private readonly string _ventureName;
     private readonly decimal _pct;
 
-    public ItemSourceVenture(RetainerTaskRandom retainerTaskRandom, decimal probability)
+    public ItemSourceVenture(RetainerTaskRandom retainerTaskRandom, decimal probability) : base(SourceType.Venture)
     {
-        SourceType = SourceType.Venture;
-        DisplayIcon = SourceIcons.SourceTypeIconVenture;
+        Icon = SourceIcons.SourceTypeIconVenture;
         _ventureType = retainerTaskRandom.RowId;
         _ventureName = retainerTaskRandom.Name.ExtractText();
         _pct = probability;
     }
 
-    // Drop chance should probably be exposed via a different method (OnHover?)
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
-        return $"Possible reward from:\n[{_ventureType}] {_ventureName} Ventures ({_pct}%)";
+        return $"Possible reward from:\n[{_ventureType}] {_ventureName} Ventures";
 #else
-        return $"Possible reward from:\n{_ventureName} Ventures ({_pct}%)";
+        return $"Possible reward from:\n{_ventureName} Ventures";
 #endif
     }
 
-    public override void OnClick() { }
+    public override string? GetTooltip() => $"Probability: {_pct}%";
 }
 
-public class ItemSourceCoffer : ItemSource
+public class ItemSourceCoffer : PlainItemSource
 {
     private readonly uint _cofferId;
     private readonly string _cofferName;
 
-    public ItemSourceCoffer(Item cofferItem)
+    public ItemSourceCoffer(Item cofferItem) : base(SourceType.Coffer)
     {
-        SourceType = SourceType.Coffer;
-        DisplayIcon = cofferItem.Icon;
+        Icon = cofferItem.Icon;
         _cofferId = cofferItem.RowId;
         _cofferName = cofferItem.Name.ExtractText();
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Chance to obtain from:\n[{_cofferId}] {_cofferName}";
@@ -276,27 +282,26 @@ public class ItemSourceCoffer : ItemSource
 #endif
     }
 
-    public override void OnClick() { }
+    public override string? GetTooltip() => null; // Probability?
 }
 
-public class ItemSourceAppraisal : ItemSource
+public class ItemSourceAppraisal : PlainItemSource
 {
     private readonly uint _containerId;
     private readonly uint _contentId;
     private readonly string _containerName;
     private readonly string _contentName;
 
-    public ItemSourceAppraisal(Item containerItem, ContentFinderCondition contentFinderCondition)
+    public ItemSourceAppraisal(Item containerItem, ContentFinderCondition contentFinderCondition) : base(SourceType.Appraisal)
     {
-        SourceType = SourceType.Appraisal;
-        DisplayIcon = contentFinderCondition.ContentType.Value.Icon;
+        Icon = contentFinderCondition.ContentType.Value.Icon;
         _containerId = containerItem.RowId;
         _containerName = containerItem.Name.ExtractText();
         _contentId = contentFinderCondition.RowId;
         _contentName = contentFinderCondition.TerritoryType.Value.PlaceName.Value.Name.ExtractText();
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"[{_containerId}] {_containerName}\nFound in: [{_contentId}] {_contentName}";
@@ -305,21 +310,20 @@ public class ItemSourceAppraisal : ItemSource
 #endif
     }
 
-    public override void OnClick() { }
+    public override string? GetTooltip() => null; // Probability?
 }
 
-public class ItemSourceTreasure : ItemSource
+public class ItemSourceTreasure : PlainItemSource
 {
     private readonly uint _contentId;
-    private readonly decimal _pct; // Show on hover?
+    private readonly decimal _pct;
     private readonly string _chestTier;
     private readonly string _chestSourceName;
     private readonly string _contentName;
 
-    public ItemSourceTreasure(FieldOpType fieldOpType, FieldOpCofferType chestTier, ContentFinderCondition contentFinderCondition, decimal probability)
+    public ItemSourceTreasure(FieldOpType fieldOpType, FieldOpCofferType chestTier, ContentFinderCondition contentFinderCondition, decimal probability) : base(SourceType.Treasure)
     {
-        SourceType = SourceType.Treasure;
-        DisplayIcon = SourceIcons.SourceTypeIconTreasure;
+        Icon = SourceIcons.SourceTypeIconTreasure;
         _chestTier = chestTier.ToString();
         _contentId = contentFinderCondition.RowId;
         _pct = probability;
@@ -335,7 +339,7 @@ public class ItemSourceTreasure : ItemSource
         _contentName = string.Concat(str[0].ToString().ToUpper(), str.AsSpan(1));
     }
 
-    public override string AsText()
+    public override string GetInfo()
     {
 #if DEBUG
         return $"Possible reward from {_chestSourceName} - {_chestTier}\n[{_contentId}] {_contentName}";
@@ -344,45 +348,34 @@ public class ItemSourceTreasure : ItemSource
 #endif
     }
 
-    public override void OnClick() { }
+    public override string? GetTooltip() => $"Probability: {_pct}%";
 }
 
-public class ItemSourceMarketboard : ItemSource
+public class ItemSourceMarketboard : PlainItemSource
 {
-    public ItemSourceMarketboard()
+    public ItemSourceMarketboard() : base(SourceType.Marketboard)
     {
-        SourceType = SourceType.Marketboard;
-        DisplayIcon = SourceIcons.SourceTypeIconSearch;
+        Icon = SourceIcons.SourceTypeIconSearch;
     }
 
-    public override string AsText()
-    {
-        return "Sold on the Marketboard";
-    }
-
-    public override void OnClick() { } // Can include data from Universalis in the future
+    public override string GetInfo() => "Sold on the Marketboard";
 }
 
-public class ItemSourceMogstore : ItemSource
+public class ItemSourceMogstore : PlainItemSource, IHyperlinkHoverable
 {
-    private readonly uint _productId;
+    public string Url { get; init; }
 
-    public ItemSourceMogstore(uint productId)
+    public ItemSourceMogstore(uint productId) : base(SourceType.Mogstore)
     {
-        SourceType = SourceType.Mogstore;
-        DisplayIcon = SourceIcons.SourceTypeIconMogstore;
-        _productId = productId;
+        Icon = SourceIcons.SourceTypeIconMogstore;
+        Url = $"https://store.finalfantasyxiv.com/ffxivstore/en-us/product/{productId}";
     }
 
-    public override string AsText()
-    {
-        return $"Bought on the\nFFXIV Online Store";
-    }
+    public override string GetInfo() => "Bought on the\nFFXIV Online Store";
 
-    public override void OnClick()
-    {
-        throw new NotImplementedException(); // Include widget functionality to open link to store
-    }
+    public override string? GetTooltip() => "Click to open Online Store page";
+
+    public override void OnClick() => Process.Start(new ProcessStartInfo { FileName = Url, UseShellExecute = true });
 }
 
 public enum SourceType : byte

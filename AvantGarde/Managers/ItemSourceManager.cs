@@ -32,7 +32,7 @@ public class ItemSourceManager : IDisposable
     private readonly SubrowExcelSheet<GilShopItem> _sGilShopItem;
 
     private readonly ImmutableHashSet<uint> _validGearIds = [];
-    private readonly FrozenDictionary<uint, List<ItemSource>> _itemSources;
+    private readonly FrozenDictionary<uint, List<PlainItemSource>> _itemSources;
 
     private readonly Dictionary<uint, RowRef<Map>> _eNpcLocations = [];
     private readonly Dictionary<uint, HashSet<ItemShopRelation>> _itemEnpcRelation = [];
@@ -97,20 +97,20 @@ public class ItemSourceManager : IDisposable
         else
         {
             Service.PluginLog.Warning("DataManager uninitialized, skipping item source lookups.");
-            _itemSources = FrozenDictionary<uint, List<ItemSource>>.Empty;
+            _itemSources = FrozenDictionary<uint, List<PlainItemSource>>.Empty;
         }
     }
 
     public void Dispose() { }
 
-    public List<ItemSource> GetItemSources(uint itemId)
+    public List<PlainItemSource> GetItemSources(uint itemId)
     {
         if (_itemSources.TryGetValue(itemId, out var sources))
             return sources;
         return [];
     }
 
-    public FrozenDictionary<uint, List<ItemSource>> CompileSources(IEnumerable<Item> items)
+    public FrozenDictionary<uint, List<PlainItemSource>> CompileSources(IEnumerable<Item> items)
     {
         var stopwatch = new Stopwatch();
         stopwatch.Start();
@@ -122,7 +122,7 @@ public class ItemSourceManager : IDisposable
         catch (Exception e)
         {
             Service.PluginLog.Error($"Error compiling item sources: {e.Message}\n{e.StackTrace}");
-            return FrozenDictionary<uint, List<ItemSource>>.Empty;
+            return FrozenDictionary<uint, List<PlainItemSource>>.Empty;
         }
         finally
         {
@@ -131,7 +131,7 @@ public class ItemSourceManager : IDisposable
         }
     }
 
-    private FrozenDictionary<uint, List<ItemSource>> BuildSourceLookup(IEnumerable<Item> items)
+    private FrozenDictionary<uint, List<PlainItemSource>> BuildSourceLookup(IEnumerable<Item> items)
     {
         var achievementItems = _sAchievement.Where(row => row.Item.RowId != 0).ToDictionary(i => i.Item.RowId, i => i);
 
@@ -161,11 +161,11 @@ public class ItemSourceManager : IDisposable
         foreach (var i in dungeonDropItems)
             dutyChestDrops[i.Key] = i.Value;
 
-        var pairs = new List<KeyValuePair<uint, List<ItemSource>>>();
+        var pairs = new List<KeyValuePair<uint, List<PlainItemSource>>>();
         foreach (var item in items)
         {
             var itemId = item.RowId;
-            var pair = new KeyValuePair<uint, List<ItemSource>>(itemId, []);
+            var pair = new KeyValuePair<uint, List<PlainItemSource>>(itemId, []);
 
             // Crafting source
             if (_sRecipeLookup.TryGetRow(itemId, out var row))
@@ -276,7 +276,7 @@ public class ItemSourceManager : IDisposable
 
         return pairs.ToFrozenDictionary();
 
-        void TryAddKeyValuePair(KeyValuePair<uint, List<ItemSource>> pair)
+        void TryAddKeyValuePair(KeyValuePair<uint, List<PlainItemSource>> pair)
         {
             if (pair.Value.Count != 0)
                 pairs.Add(pair);
