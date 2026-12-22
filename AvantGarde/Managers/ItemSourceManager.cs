@@ -36,10 +36,6 @@ public class ItemSourceManager : IDisposable
 
     private readonly Dictionary<uint, RowRef<Map>> _eNpcLocations = [];
     private readonly Dictionary<uint, HashSet<ItemShopRelation>> _itemEnpcRelation = [];
-    private readonly Dictionary<uint, RowRef<Item>> _desynthItems = [];
-    private readonly Dictionary<uint, RowRef<Item>> _lootCofferItems = [];
-    private readonly Dictionary<uint, RowRef<Item>> _rngCofferItems = [];
-    private readonly Dictionary<uint, List<(RowRef<Item> Item, RowRef<ContentFinderCondition> Content)>> _appraisedItems = [];
 
     private static readonly Type[] _customTalkNestTypes = [typeof(GilShop), typeof(SpecialShop)];
     private static readonly int _customTalkNestHash = RowRef.CreateTypeHash(_customTalkNestTypes);
@@ -86,7 +82,6 @@ public class ItemSourceManager : IDisposable
             _validGearIds = Service.DataManager.Items.Select(i => i.RowId).ToImmutableHashSet();
 
             ProcessENpcs();
-            ProcessItemSupplement();
 
             _itemSources = CompileSources(Service.DataManager.Items);
             Service.PluginLog.Debug($"Compiled sources for {_itemSources.Count} items.");
@@ -157,6 +152,11 @@ public class ItemSourceManager : IDisposable
             .DistinctBy(i => i.ItemId)
             .ToDictionary(i => i.ItemId, i => (i.Type, Tier: i.CofferType, Probability: (decimal)i.Probability!));
 
+        var itemSupplement = LuminaUtils.GetSupplementalSheet<ItemSupplement>(CsvLoader.ItemSupplementResourceName)
+            .Where(i => _validGearIds.Contains(i.ItemId))
+            .GroupBy(i => i.ItemId)
+            .ToDictionary(i => i.Key, i => i.ToList());
+
         foreach (var i in dungeonDropItems)
             dutyChestDrops[i.Key] = i.Value;
 
@@ -211,18 +211,6 @@ public class ItemSourceManager : IDisposable
                 continue;
             }
 
-            // Desynthesis source
-            if (_desynthItems.TryGetValue(itemId, out var desynthSourceItem))
-            {
-                pair.Value.Add(new ItemSourceDesynth(desynthSourceItem.Value));
-            }
-
-            // Loot Coffer source (Loot)
-            if (_lootCofferItems.TryGetValue(itemId, out var lootCofferSourceItem))
-            {
-                pair.Value.Add(new ItemSourceLoot(lootCofferSourceItem.Value));
-            }
-
             // Duty Drop source (Drop)
             if (dutyChestDrops.TryGetValue(itemId, out var contentFinderConditionId))
             {
@@ -242,18 +230,46 @@ public class ItemSourceManager : IDisposable
                 pair.Value.Add(new ItemSourceVenture(ventureTuple.Task.Value, ventureTuple.Probability));
             }
 
-            // RNG Coffer source (Coffer)
-            if (_rngCofferItems.TryGetValue(itemId, out var rngCofferSourceItem))
+            // Desynth, Loot, Coffer and Appraisal sources
+            if (itemSupplement.TryGetValue(itemId, out var supplementalSources))
             {
-                pair.Value.Add(new ItemSourceCoffer(rngCofferSourceItem.Value));
-            }
-
-            // Appraised Field Op Containers source (Appraisal)
-            if (_appraisedItems.TryGetValue(itemId, out var appraisedSources))
-            {
-                foreach (var tuple in appraisedSources)
+                foreach (var entry in supplementalSources)
                 {
-                    pair.Value.Add(new ItemSourceAppraisal(tuple.Item.Value, tuple.Content.Value));
+                    var source = entry.ItemSupplementSource;
+                    var probability = entry.Probability ?? 100;
+                    switch (source)
+                    {
+                        case ItemSupplementSource.Desynth:
+                            pair.Value.Add(new ItemSourceDesynth(entry.SourceItem.Value, probability));
+                            break;
+
+                        case ItemSupplementSource.Loot:
+                            pair.Value.Add(new ItemSourceLoot(entry.SourceItem.Value));
+                            break;
+
+                        case ItemSupplementSource.Coffer:
+                            pair.Value.Add(new ItemSourceCoffer(entry.SourceItem.Value, probability));
+                            break;
+
+                        case ItemSupplementSource.Bozja:
+                            if (entry.SourceItemId == 31357)
+                            {
+                                var contentFinderCondition = _sContentFinder.GetRow(735);
+                                pair.Value.Add(new ItemSourceAppraisal(entry.SourceItem.Value, contentFinderCondition, probability));
+                            }
+                            else if (entry.SourceItemId == 33797)
+                            {
+                                var contentFinderCondition = _sContentFinder.GetRow(778);
+                                pair.Value.Add(new ItemSourceAppraisal(entry.SourceItem.Value, contentFinderCondition, probability));
+                            }
+                            break;
+                    }
+
+                    if (source.IsFromDeepDungeon || source.IsFromEureka)
+                    {
+                        var contentRowRef = LuminaUtils.SupplementSourceToContentId(source);
+                        pair.Value.Add(new ItemSourceAppraisal(entry.SourceItem.Value, contentRowRef.Value, probability));
+                    }   
                 }
             }
 
@@ -280,62 +296,6 @@ public class ItemSourceManager : IDisposable
             if (pair.Value.Count != 0)
                 pairs.Add(pair);
         }
-    }
-
-    // TODO: Add probabilities to all thingies here
-    private void ProcessItemSupplement()
-    {
-        var itemSupplement = LuminaUtils.GetSupplementalSheet<ItemSupplement>(CsvLoader.ItemSupplementResourceName)
-            .Where(i => _validGearIds.Contains(i.ItemId));
-
-        foreach (var itemData in itemSupplement)
-        {
-            var source = itemData.ItemSupplementSource;
-
-            switch (source)
-            {
-                case ItemSupplementSource.Desynth:
-                    _desynthItems[itemData.ItemId] = itemData.SourceItem;
-                    break;
-
-                case ItemSupplementSource.Loot:
-                    _lootCofferItems[itemData.ItemId] = itemData.SourceItem;
-                    break;
-
-                case ItemSupplementSource.Coffer:
-                    _rngCofferItems[itemData.ItemId] = itemData.SourceItem;
-                    break;
-
-                case ItemSupplementSource.Bozja:
-                    if (itemData.SourceItem.RowId == 31357)
-                    {
-                        var contentRowRef = new RowRef<ContentFinderCondition>(Service.DalamudDataManager.Excel, 735);
-                        AddAppraisedItem(itemData.ItemId, itemData.SourceItem, contentRowRef);
-                    }
-                    else if (itemData.SourceItem.RowId == 33797)
-                    {
-                        var contentRowRef = new RowRef<ContentFinderCondition>(Service.DalamudDataManager.Excel, 778);
-                        AddAppraisedItem(itemData.ItemId, itemData.SourceItem, contentRowRef);
-                    }
-                    break;
-            };
-
-            if (source.IsFromDeepDungeon || source.IsFromEureka)
-            {
-                AddAppraisedItem(itemData.ItemId, itemData.SourceItem, LuminaUtils.SupplementSourceToContentId(itemData.ItemSupplementSource));
-                continue;
-            }
-        }
-    }
-
-    private void AddAppraisedItem(uint itemId, RowRef<Item> sourceItem, RowRef<ContentFinderCondition> content)
-    {
-        if (_appraisedItems.TryGetValue(itemId, out var value))
-        {
-            value.Add((sourceItem, content));
-            return;
-        }
-        _appraisedItems[itemId] = [(sourceItem, content)];
     }
 
     private void ProcessENpcs()

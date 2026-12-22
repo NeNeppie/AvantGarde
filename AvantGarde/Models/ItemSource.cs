@@ -80,8 +80,6 @@ public class ItemSourceExchange : PlainItemSource
         return $"Exchanged for: {_currencyName} x{_cost}\n{_location} - {_npcName}";
 #endif
     }
-
-    // TODO: Item Vendor Location IPC
 }
 
 public class ItemSourceGilShop : PlainItemSource
@@ -108,20 +106,20 @@ public class ItemSourceGilShop : PlainItemSource
         return $"Sold for {_cost}\xE049\n{_location} - {_npcName}";
 #endif
     }
-
-    // TODO: Item Vendor Location IPC
 }
 
 public class ItemSourceDesynth : PlainItemSource
 {
     private readonly uint _desynthSourceId;
     private readonly string _desynthSourceName;
+    private readonly decimal _pct;
 
-    public ItemSourceDesynth(Item desynthSource) : base(SourceType.Desynth)
+    public ItemSourceDesynth(Item desynthSource, decimal probability) : base(SourceType.Desynth)
     {
         Icon = desynthSource.Icon;
         _desynthSourceId = desynthSource.RowId;
         _desynthSourceName = desynthSource.Name.ExtractText();
+        _pct = probability;
     }
 
     public override string GetInfo()
@@ -133,7 +131,7 @@ public class ItemSourceDesynth : PlainItemSource
 #endif
     }
 
-    public override string? GetTooltip() => null; // Probability?
+    public override string? GetTooltip() => $"Probability: {_pct}%";
 }
 
 public class ItemSourceLoot : PlainItemSource
@@ -162,7 +160,7 @@ public class ItemSourceLoot : PlainItemSource
 public class ItemSourceDrop : PlainItemSource
 {
     private readonly uint _contentId;
-    private readonly string? _contentName = null;
+    private readonly string _contentName;
 
     public ItemSourceDrop(ContentFinderCondition contentFinderCondition) : base(SourceType.Drop)
     {
@@ -255,12 +253,14 @@ public class ItemSourceCoffer : PlainItemSource
 {
     private readonly uint _cofferId;
     private readonly string _cofferName;
+    private readonly decimal _pct;
 
-    public ItemSourceCoffer(Item cofferItem) : base(SourceType.Coffer)
+    public ItemSourceCoffer(Item cofferItem, decimal probability) : base(SourceType.Coffer)
     {
         Icon = cofferItem.Icon;
         _cofferId = cofferItem.RowId;
         _cofferName = cofferItem.Name.ExtractText();
+        _pct = probability;
     }
 
     public override string GetInfo()
@@ -272,7 +272,7 @@ public class ItemSourceCoffer : PlainItemSource
 #endif
     }
 
-    public override string? GetTooltip() => null; // Probability?
+    public override string? GetTooltip() => $"Probability: {_pct}%";
 }
 
 public class ItemSourceAppraisal : PlainItemSource
@@ -281,14 +281,16 @@ public class ItemSourceAppraisal : PlainItemSource
     private readonly uint _contentId;
     private readonly string _containerName;
     private readonly string _contentName;
+    private readonly decimal _pct;
 
-    public ItemSourceAppraisal(Item containerItem, ContentFinderCondition contentFinderCondition) : base(SourceType.Appraisal)
+    public ItemSourceAppraisal(Item containerItem, ContentFinderCondition contentFinderCondition, decimal probability) : base(SourceType.Appraisal)
     {
         Icon = contentFinderCondition.ContentType.Value.Icon;
         _containerId = containerItem.RowId;
         _containerName = containerItem.Name.ExtractText();
         _contentId = contentFinderCondition.RowId;
         _contentName = contentFinderCondition.TerritoryType.Value.PlaceName.Value.Name.ExtractText();
+        _pct = probability;
     }
 
     public override string GetInfo()
@@ -300,7 +302,7 @@ public class ItemSourceAppraisal : PlainItemSource
 #endif
     }
 
-    public override string? GetTooltip() => null; // Probability?
+    public override string? GetTooltip() => $"Probability: {_pct}%";
 }
 
 public class ItemSourceTreasure : PlainItemSource
